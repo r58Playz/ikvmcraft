@@ -132,7 +132,7 @@ def prepare_glfw():
     original = source("glfw")
     upstream = checked_github_file("r58Playz/IKVM-WASM-Build", "tools/native-deps/emscripten-glfw.patch",
                                    GLFW_PATCH_REVISION, CACHE / "downloads" / "emscripten-glfw.patch", GLFW_PATCH_SHA256)
-    identity = hashlib.sha256(upstream.read_bytes() + (HERE / "backend.h").read_bytes() + b"dual-seam-v2").hexdigest()
+    identity = hashlib.sha256(upstream.read_bytes() + (HERE / "backend.h").read_bytes() + Path(__file__).read_bytes()).hexdigest()
     dest = CACHE / "glfw"
     marker = dest / ".tcm-port-identity"
     if not marker.exists() or marker.read_text() != identity:
@@ -148,6 +148,39 @@ def prepare_glfw():
         # backend definitions out of GLFW into our runtime-selected native seam.
         cpp.write_text(text[:start] + text[end:])
         shutil.copyfile(HERE / "backend.h", dest / "src" / "cpp" / "emscripten" / "glfw3" / "gl_backend.h")
+        # Desktop profile hints must survive GLFW: modern Minecraft requests
+        # core GL, while legacy clients need the compatibility profile. Treating
+        # every context as compatibility incorrectly makes LWJGL demand removed
+        # fixed-function APIs when constructing modern core capabilities.
+        replace_once(dest / "src/cpp/emscripten/glfw3/Config.h",
+                     "  // Window\n", "  int fOpenGLProfile{GLFW_OPENGL_ANY_PROFILE};\n  int fOpenGLForwardCompat{GLFW_FALSE};\n\n  // Window\n")
+        replace_once(dest / "src/cpp/emscripten/glfw3/Context.cpp",
+                     "    case GLFW_CONTEXT_VERSION_MINOR:\n      fConfig.fContextVersionMinor = iValue;\n      break;",
+                     """    case GLFW_CONTEXT_VERSION_MINOR:
+      fConfig.fContextVersionMinor = iValue;
+      break;
+
+    case GLFW_OPENGL_PROFILE:
+      if(iValue == GLFW_OPENGL_ANY_PROFILE || iValue == GLFW_OPENGL_CORE_PROFILE || iValue == GLFW_OPENGL_COMPAT_PROFILE)
+        fConfig.fOpenGLProfile = iValue;
+      else
+        kErrorHandler.logError(GLFW_INVALID_ENUM, "Invalid OpenGL context profile");
+      break;
+
+    case GLFW_OPENGL_FORWARD_COMPAT:
+      fConfig.fOpenGLForwardCompat = toGlfwBool(iValue);
+      break;""")
+        window = dest / "src/cpp/emscripten/glfw3/Window.cpp"
+        replace_once(window, "    fWebGLContextHandle = gl_backend_webgl_create_context",
+                     "    gl_backend_set_context_profile(fConfig.fOpenGLProfile == GLFW_OPENGL_CORE_PROFILE, fConfig.fOpenGLForwardCompat);\n    fWebGLContextHandle = gl_backend_webgl_create_context")
+        replace_once(window, "int Window::getAttrib(int iAttrib)\n{\n  switch(iAttrib)\n  {", """int Window::getAttrib(int iAttrib)
+{
+  switch(iAttrib)
+  {
+    case GLFW_OPENGL_PROFILE:
+      return fConfig.fOpenGLProfile == GLFW_OPENGL_CORE_PROFILE ? GLFW_OPENGL_CORE_PROFILE : GLFW_OPENGL_COMPAT_PROFILE;
+    case GLFW_OPENGL_FORWARD_COMPAT:
+      return fConfig.fOpenGLForwardCompat;""")
         js = dest / "src" / "js" / "lib_emscripten_glfw3.js"
         # CSS layout can be fractional; GLFW's native position fields are ints.
         # Explicit conversion also keeps ASSERTIONS=2 integration builds valid.
@@ -312,7 +345,7 @@ def main():
                   "-sENVIRONMENT=web,worker", "-sEXIT_RUNTIME=1"]
         run(*common, "-o", wwwroot / "main.js")
         run(*common, "-sPROXY_TO_PTHREAD=1", '-sOFFSCREENCANVASES_TO_PTHREAD=""', "-o", wwwroot / "worker.js")
-        shutil.copyfile(ROOT / "native" / "webgl2" / "smoke.html", wwwroot / "index.html")
+        shutil.copyfile(tests / "index.html", wwwroot / "index.html")
         shutil.copyfile(output / "build-info.json", wwwroot / "build-info.json")
         print("GLFW integration tests ready: pnpm --dir frontend test:native-graphics", flush=True)
 

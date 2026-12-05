@@ -14,6 +14,7 @@ EMSCRIPTEN_WEBGL_CONTEXT_HANDLE gl_backend_webgl_create_context(const char *targ
 EMSCRIPTEN_RESULT gl_backend_webgl_make_context_current(EMSCRIPTEN_WEBGL_CONTEXT_HANDLE context);
 EMSCRIPTEN_RESULT gl_backend_webgl_destroy_context(EMSCRIPTEN_WEBGL_CONTEXT_HANDLE context);
 void *gl_backend_get_proc_address(const char *name);
+void gl_backend_set_context_profile(int core_profile, int forward_compatible);
 void gl_backend_resize(int width, int height);
 void gl_backend_present(void);
 void gl_backend_present_interval(int interval);

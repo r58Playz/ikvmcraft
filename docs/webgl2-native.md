@@ -69,7 +69,7 @@ pnpm --dir frontend test:native-graphics
 pnpm --dir frontend test:runtime-webgl2
 ```
 
-The Pages workflow requires all four levels. A branch/PR build does not publish;
+The Pages workflow requires the launcher, shipping native and real-client gates. A branch/PR build does not publish;
 only a successful `master` build can deploy.
 
 ### 1. Launcher tests
@@ -88,12 +88,12 @@ python3 native/graphics/build.py --jobs 2 --tests
 pnpm --dir frontend test:native-graphics
 ```
 
-The test links the shipping GLFW, native router, desktop driver and shader
+The five cases link the shipping GLFW, native router, desktop driver and shader
 compilers. Native C creates a GLFW window, obtains desktop GL procedures through
 GLFW, draws fixed-function and desktop GLSL **3.30** triangles, reads four exact
 pixels, swaps, destroys the window and checks context cleanup. Both browser
 thread and `PROXY_TO_PTHREAD` paths are tested, with GPU access forbidden in the
-document and pthread. Blocking WebGL2 or suppressing draws must fail.
+document and pthread. A further core-profile pthread case checks that GLFW preserves the requested profile/forward-compatible flags and draws through desktop GLSL 3.30 without legacy APIs. Blocking WebGL2 or suppressing draws must fail.
 
 These particular binaries use **aborting wink stubs** to prove the WebGPU branch
 cannot be called. Production links real wink; the native-only suite cannot
@@ -133,6 +133,8 @@ full-runtime gate above.
 
 ## Source and license provenance
 
+The .NET build explicitly clears the SDK-injected frozen-cache flag for its project-local Emscripten cache; clearing only the shell environment is insufficient. Missing optimized system libraries must be built, not replaced with undefined-symbol suppression.
+
 The graphics build records exact identities in `graphics/build-info.json` and
 ships dependency licenses under `graphics/licenses/`:
 
@@ -142,7 +144,7 @@ ships dependency licenses under `graphics/licenses/`:
   includes its third-party notices).
 - emscripten-glfw `v3.4.0.20250607` (Apache-2.0), retaining the runtime's existing
   event/input/thread patch while replacing only its graphics seam and rounding
-  CSS positions to the native integer ABI.
+  CSS positions to the native integer ABI. The WebGL2 seam also preserves desktop context-profile hints and refuses version requests above its experimental 3.3 interface.
 - The existing Mesa-wink release remains linked for the WebGPU path.
 
 Downloaded sources, archives, generated procedures, game files and browser

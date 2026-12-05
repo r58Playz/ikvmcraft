@@ -1,7 +1,7 @@
 import { test, expect } from "@playwright/test";
 
-for (const variant of ["main", "worker"]) {
-	test(`actual GLFW routes desktop GL/GLSL 330 and presents real WebGL2 pixels on ${variant}`, async ({ page }) => {
+for (const { variant, core } of [{ variant: "main", core: false }, { variant: "worker", core: false }, { variant: "worker", core: true }]) {
+	test(`actual GLFW routes desktop GL/GLSL 330 and presents real WebGL2 pixels on ${variant} (${core ? "core" : "compatibility"})`, async ({ page }) => {
 		const errors: string[] = [];
 		page.on("pageerror", error => errors.push(error.message));
 		await page.addInitScript(() => {
@@ -11,17 +11,22 @@ for (const variant of ["main", "worker"]) {
 				throw new Error("WebGPU is forbidden in the GLFW integration test");
 			} });
 		});
-		await page.goto(`/?variant=${variant}`);
-		await expect.poll(() => page.evaluate(() => (window as any).__nativeWebgl2?.exitCode)).not.toBeNull();
+		await page.goto(`/?variant=${variant}${core ? "&core" : ""}`);
+		// WasmFS forwards pthread stdout asynchronously; a successful exit can
+		// arrive just before the final native readback report. Require both.
+		await expect.poll(() => page.evaluate(() => {
+			const state = (window as any).__nativeWebgl2;
+			return state?.exitCode != null && (state.exitCode !== 0 || state.result !== null);
+		})).toBe(true);
 		const state = await page.evaluate(() => (window as any).__nativeWebgl2);
 		await test.info().attach("glfw-native-result.json", { body: JSON.stringify(state, null, 2), contentType: "application/json" });
 		expect(state.errors).toEqual([]);
 		expect(errors).toEqual([]);
 		expect(state.exitCode).toBe(0);
 		expect(state.version).toContain("TCMCraft WebGL2");
-		expect(state.result).toEqual({ webglVersion: 2, browserThread: variant === "main" ? 1 : 0, pixelChecks: 4, webgpuAccesses: 0 });
+		expect(state.result).toEqual({ webglVersion: 2, browserThread: variant === "main" ? 1 : 0, pixelChecks: core ? 2 : 4, webgpuAccesses: 0 });
 		expect(state.lines.filter((line: string) => line.startsWith("TCM_WEBGL2_PIXEL "))).toEqual([
-			"TCM_WEBGL2_PIXEL fixed_inside 255 0 0 255", "TCM_WEBGL2_PIXEL fixed_outside 0 0 255 255",
+			...core ? [] : ["TCM_WEBGL2_PIXEL fixed_inside 255 0 0 255", "TCM_WEBGL2_PIXEL fixed_outside 0 0 255 255"],
 			"TCM_WEBGL2_PIXEL shader_inside 0 255 0 255", "TCM_WEBGL2_PIXEL shader_outside 0 0 255 255",
 		]);
 		expect(await page.evaluate(() => (window as any).__gpuAccesses)).toBe(0);

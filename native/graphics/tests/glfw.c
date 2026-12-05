@@ -24,6 +24,7 @@
     X(void, glFinish, (void)) \
     X(GLenum, glGetError, (void)) \
     X(const GLubyte *, glGetString, (GLenum)) \
+    X(void, glGetIntegerv, (GLenum, GLint *)) \
     X(GLuint, glCreateShader, (GLenum)) \
     X(void, glShaderSource, (GLuint, GLsizei, const GLchar *const *, const GLint *)) \
     X(void, glCompileShader, (GLuint)) \
@@ -107,13 +108,18 @@ static GLuint shader(GLenum kind, const char *source) {
     return id;
 }
 
-int main(void) {
+int main(int argc, char **argv) {
+    int core = argc > 1 && !strcmp(argv[1], "--core");
     /* This raw transport must never resolve without a current context. */
     if (raw_proc("glClear")) fail("Host dispatch resolved without a current context");
     setenv("TCM_GRAPHICS_BACKEND", "webgl2", 1);
     if (!glfwInit()) fail("GLFW initialization failed");
     glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 3);
     glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 3);
+    if (core) {
+        glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
+        glfwWindowHint(GLFW_OPENGL_FORWARD_COMPAT, GLFW_TRUE);
+    }
     GLFWwindow *window = glfwCreateWindow(64, 64, "Native graphics integration", NULL, NULL);
     if (!window) fail("GLFW did not create a desktop-GL window over WebGL2");
     glfwMakeContextCurrent(window);
@@ -145,20 +151,31 @@ int main(void) {
     desktop_glViewport(0, 0, width, height);
     desktop_glClearColor(0, 0, 1, 1);
     desktop_glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
-    desktop_glMatrixMode(GL_PROJECTION);
-    desktop_glLoadIdentity();
-    desktop_glMatrixMode(GL_MODELVIEW);
-    desktop_glLoadIdentity();
-    desktop_glBegin(GL_TRIANGLES);
-    desktop_glColor3f(1, 0, 0);
-    desktop_glVertex2f(-0.75f, -0.75f);
-    desktop_glVertex2f(0.75f, -0.75f);
-    desktop_glVertex2f(0, 0.75f);
-    desktop_glEnd();
-    desktop_glFinish();
-    no_error("desktop fixed-function draw");
-    expect_pixel(32, 24, 255, 0, 0, "fixed_inside");
-    expect_pixel(2, 62, 0, 0, 255, "fixed_outside");
+    GLint profile = 0, flags = 0;
+    desktop_glGetIntegerv(GL_CONTEXT_PROFILE_MASK, &profile);
+    desktop_glGetIntegerv(GL_CONTEXT_FLAGS, &flags);
+    if (profile != (core ? GL_CONTEXT_CORE_PROFILE_BIT : GL_CONTEXT_COMPATIBILITY_PROFILE_BIT) ||
+        flags != (core ? GL_CONTEXT_FLAG_FORWARD_COMPATIBLE_BIT : 0))
+        fail("The requested desktop context profile/flags were not preserved");
+    if (core && glfwGetWindowAttrib(window, GLFW_OPENGL_PROFILE) != GLFW_OPENGL_CORE_PROFILE)
+        fail("GLFW's requested core profile was lost");
+    if (!core) {
+        desktop_glMatrixMode(GL_PROJECTION);
+        desktop_glLoadIdentity();
+        desktop_glMatrixMode(GL_MODELVIEW);
+        desktop_glLoadIdentity();
+        desktop_glBegin(GL_TRIANGLES);
+        desktop_glColor3f(1, 0, 0);
+        desktop_glVertex2f(-0.75f, -0.75f);
+        desktop_glVertex2f(0.75f, -0.75f);
+        desktop_glVertex2f(0, 0.75f);
+        desktop_glEnd();
+        desktop_glFinish();
+        no_error("desktop fixed-function draw");
+        expect_pixel(32, 24, 255, 0, 0, "fixed_inside");
+        expect_pixel(2, 62, 0, 0, 255, "fixed_outside");
+
+    }
 
     /* GLSL 3.30 is desktop GLSL, not an ES shader pasted into WebGL. This
        exercises actual shader conversion, VBO upload, and native dispatch. */
@@ -211,6 +228,12 @@ int main(void) {
     if (emscripten_webgl_get_current_context() || raw_proc("glClear"))
         fail("Context/dispatch survived destruction");
     if (forbidden_gpu_accesses()) fail("The native test accessed WebGPU");
-    printf("TCM_WEBGL2_PASS {\"webglVersion\":2,\"browserThread\":%d,\"pixelChecks\":4,\"webgpuAccesses\":0}\n", browser_thread);
+    char report[192];
+    snprintf(report, sizeof(report), "TCM_WEBGL2_PASS {\"webglVersion\":2,\"browserThread\":%d,\"pixelChecks\":%d,\"webgpuAccesses\":0}", browser_thread, core ? 2 : 4);
+    /* WasmFS stdout forwarding is asynchronous on a pthread. Deliver the final
+       report synchronously after the real native checks/teardown, before the
+       worker exits and its last buffered line can be discarded. */
+    fflush(stdout);
+    MAIN_THREAD_EM_ASM({ out(UTF8ToString($0)); }, report);
     return 0;
 }

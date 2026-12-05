@@ -13,6 +13,7 @@ void set_getprocaddress(void *(*resolve)(const char *));
 void initialize_gl4es(void);
 void *tcm_glcompat_get_proc(const char *name);
 void tcm_glcompat_flush(void);
+void tcm_glcompat_set_profile(int core_profile, int forward_compatible);
 
 static int backend; /* 1: wink/WebGPU, 2: desktop GL over WebGL2, -1: invalid */
 static int initialized;
@@ -38,6 +39,10 @@ static void *host_proc(const char *name) {
     return name && *name ? emscripten_webgl_get_proc_address(name) : NULL;
 }
 
+void gl_backend_set_context_profile(int core_profile, int forward_compatible) {
+    if (selected_backend() == 2) tcm_glcompat_set_profile(core_profile, forward_compatible);
+}
+
 int gl_backend_on_main(void) {
     /* Both backends keep browser objects on main. WebGL's Emscripten command
        proxy works from a managed render pthread without canvas transfer, JSPI,
@@ -53,6 +58,10 @@ EMSCRIPTEN_WEBGL_CONTEXT_HANDLE gl_backend_webgl_create_context(const char *targ
         return result;
     }
     if (backend != 2 || !target || strlen(target) >= sizeof(canvas_selector)) return 0;
+    if (requested->majorVersion > 3 || (requested->majorVersion == 3 && requested->minorVersion > 3)) {
+        emscripten_console_warn("[webgl2] Requested desktop GL version exceeds the experimental 3.3 interface");
+        return 0;
+    }
     /* The compatibility driver's state is single-context. Do not pretend to
        support independent shared contexts that would corrupt that state. */
     if (webgl_context) {

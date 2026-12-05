@@ -28,6 +28,13 @@ static const char *extensions[] = {
 };
 #define EXTENSION_COUNT ((GLint)(sizeof(extensions) / sizeof(extensions[0])))
 static char extension_string[2048];
+static int core_profile;
+static int forward_compatible;
+
+void tcm_glcompat_set_profile(int core, int forward) {
+    core_profile = !!core;
+    forward_compatible = !!forward;
+}
 
 static const GLubyte *desktop_string(GLenum name) {
     if (name == GL_VERSION) return (const GLubyte *)"3.3 TCMCraft WebGL2 (experimental compatibility)";
@@ -51,6 +58,8 @@ static const GLubyte *desktop_string_indexed(GLenum name, GLuint index) {
 static void desktop_integer(GLenum name, GLint *value) {
     if (!value) return;
     if (name == GL_NUM_EXTENSIONS) *value = EXTENSION_COUNT;
+    else if (name == 0x9126 /* GL_CONTEXT_PROFILE_MASK */) *value = core_profile ? 1 : 2;
+    else if (name == 0x821E /* GL_CONTEXT_FLAGS */) *value = forward_compatible ? 1 : 0;
     else if (name == GL_MAJOR_VERSION) *value = 3;
     else if (name == GL_MINOR_VERSION) *value = 3;
     else gl4es_glGetIntegerv(name, value);

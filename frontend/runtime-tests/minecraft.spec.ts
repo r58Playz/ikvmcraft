@@ -15,10 +15,12 @@ test(`Minecraft ${version} reaches its real title screen and renders over WebGL2
 	const errors: string[] = [];
 	const guardedWorkerScripts = new Set<string>();
 	let guardsReady = 0;
+	let nativeWebGl2 = false;
 	page.on("console", message => {
 		const line = message.text();
 		logs.push(line);
 		if (logs.length > 6000) logs.shift();
+		if (line.includes("[graphics] WebGL2 / native desktop-GL compatibility")) nativeWebGl2 = true;
 		if (line.includes("TCM_WORKER_WEBGPU_GUARD_READY")) guardsReady++;
 		if (line.includes("TCM_FORBIDDEN_WEBGPU_ACCESS")) errors.push(line);
 	});
@@ -61,7 +63,7 @@ test(`Minecraft ${version} reaches its real title screen and renders over WebGL2
 		}, version);
 
 		const query = new URLSearchParams({
-			"wj.IKVM_GAME_OPTIONS": "renderDistance:2,simulationDistance:2,maxFps:30,enableVsync:false,mipmapLevels:0,graphicsMode:0,soundCategory_master:0",
+			"wj.IKVM_GAME_OPTIONS": "renderDistance:2,simulationDistance:2,maxFps:30,enableVsync:false,mipmapLevels:0,graphicsMode:0,soundCategory_master:0,onboardAccessibility:false,guiScale:2,tutorialStep:none",
 		});
 		const hash = new URLSearchParams({ tcmcraft: "launch", version, loader: "vanilla", mode: "offline", name: "WebGlMiner", graphics: "webgl2" });
 		await page.goto(`/game.html?${query}#${hash}`);
@@ -100,7 +102,7 @@ test(`Minecraft ${version} reaches its real title screen and renders over WebGL2
 		expect(guardedWorkerScripts.size, "The .NET render workers must also forbid WebGPU").toBeGreaterThan(0);
 		expect(guardsReady).toBeGreaterThan(0);
 		expect(errors).toEqual([]);
-		expect(logs.some(line => line.includes("[graphics] WebGL2 / native desktop-GL compatibility"))).toBe(true);
+		expect(nativeWebGl2).toBe(true);
 		await info.attach("actual-minecraft-webgl2-pixels", { body: JSON.stringify({ version, ...pixels, guardedWorkerScripts: [...guardedWorkerScripts], guardsReady }, null, 2), contentType: "application/json" });
 		console.info("TCM_MINECRAFT_WEBGL2_PASS", JSON.stringify({ version, ...pixels, guardsReady }));
 	} finally {
