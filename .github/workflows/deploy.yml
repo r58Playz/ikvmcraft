@@ -80,11 +80,39 @@ jobs:
         run: dotnet workload restore
         working-directory: loader
 
+      - name: Restore pinned runtime dependencies
+        id: runtime-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            statics/
+            .cache/graphics/
+          key: runtime-deps-${{ runner.os }}-${{ hashFiles('Makefile') }}-${{ hashFiles('build-ikvmc.py', 'build-lwjgl-compat.py', 'build-tools/*.java', 'ikvmc*.json', 'native/graphics/**') }}
+          restore-keys: runtime-deps-${{ runner.os }}-${{ hashFiles('Makefile') }}-
+
+      - name: Prepare native and Java dependencies
+        shell: bash
+        run: |
+          set -o pipefail
+          if ! make deps GRAPHICS_TESTS=--tests 2>&1 | tee "$RUNNER_TEMP/runtime-deps.log"; then
+            python3 build-tools/report-ci-failure.py --title "Runtime dependencies failed" "$RUNNER_TEMP/runtime-deps.log"
+            exit 1
+          fi
+
+      - name: Save prepared runtime dependencies
+        if: steps.runtime-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            statics/
+            .cache/graphics/
+          key: ${{ steps.runtime-cache.outputs.cache-primary-key }}
+
       - name: Build complete WebAssembly game distribution
         run: |
           set -o pipefail
           if ! make publish AOT=true OPT=false GRAPHICS_TESTS=--tests 2>&1 | tee "$RUNNER_TEMP/runtime-build.log"; then
-            python3 -c 'import os; from pathlib import Path; message = (Path(os.environ["RUNNER_TEMP"]) / "runtime-build.log").read_text(errors="replace")[-10000:]; print("::error title=Runtime build failed::" + message.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A"))'
+            python3 build-tools/report-ci-failure.py --title "Runtime build failed" "$RUNNER_TEMP/runtime-build.log"
             exit 1
           fi
 
@@ -96,13 +124,7 @@ jobs:
         run: |
           set -o pipefail
           if ! pnpm --dir frontend test:runtime-webgl2 2>&1 | tee "$RUNNER_TEMP/minecraft-webgl2.log"; then
-            python3 - <<'PYTHON'
-          from pathlib import Path
-          logs = sorted(Path('frontend/runtime-test-results').rglob('*.txt'))
-          detail = "\n".join(p.read_text(errors='replace')[-14000:] for p in logs)[-14000:]
-          if detail:
-              print('::error title=Minecraft WebGL2 runtime failed::' + detail.replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A'))
-          PYTHON
+            python3 build-tools/report-ci-failure.py --title "Minecraft WebGL2 failed" frontend/runtime-test-results "$RUNNER_TEMP/minecraft-webgl2.log"
             exit 1
           fi
 

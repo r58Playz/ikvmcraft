@@ -304,7 +304,7 @@ def main():
                   *[output / library.name for library in libraries],
                   "--js-library", output / "lib_emscripten_glfw3.js",
                   "--pre-js", ROOT / "native" / "webgl2" / "forbid-worker-webgpu.js",
-                  "-sDEFAULT_TO_CXX=1", "-sSUPPORT_LONGJMP=wasm",
+                  "-sDEFAULT_TO_CXX=1", "-sSUPPORT_LONGJMP=wasm", "-sWASMFS=1", "-sMALLOC=dlmalloc",
                   "-sMIN_WEBGL_VERSION=2", "-sMAX_WEBGL_VERSION=2", "-sGL_ENABLE_GET_PROC_ADDRESS=1",
                   "-sFULL_ES2=1", "-sFULL_ES3=1", "-sOFFSCREENCANVAS_SUPPORT=1", "-sOFFSCREEN_FRAMEBUFFER=1",
                   "-sPTHREAD_POOL_SIZE=1", "-sALLOW_MEMORY_GROWTH=1", "-sINITIAL_MEMORY=67108864",
