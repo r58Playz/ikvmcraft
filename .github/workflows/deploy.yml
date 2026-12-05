@@ -3,6 +3,7 @@ name: Deploy GitHub Pages
 on:
   push:
     branches: [master]
+  pull_request:
   workflow_dispatch:
   workflow_call:
 
@@ -35,7 +36,11 @@ jobs:
           cache-dependency-path: frontend/pnpm-lock.yaml
 
       - name: Install frontend dependencies
-        run: pnpm install --frozen-lockfile
+        run: |
+          if ! pnpm install --frozen-lockfile 2>&1 | tee "$RUNNER_TEMP/pnpm-install.log"; then
+            python3 -c 'import os; from pathlib import Path; message = (Path(os.environ["RUNNER_TEMP"]) / "pnpm-install.log").read_text(errors="replace")[-6000:]; print("::error title=Dependency installation failed::" + message.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A"))'
+            exit 1
+          fi
         working-directory: frontend
 
       - name: Test and build launcher and game window
@@ -108,6 +113,7 @@ jobs:
           retention-days: 7
 
   deploy:
+    if: github.event_name != 'pull_request'
     name: Publish site
     needs: build
     runs-on: ubuntu-latest
