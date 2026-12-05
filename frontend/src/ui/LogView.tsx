@@ -58,16 +58,18 @@ LogView.style = css`
 		flex: 1;
 		contain: strict;
 		font-family: var(--font-mono);
-		line-height: 1.25;
+		font-size: 0.82rem;
+		line-height: 1.45;
 
 		/* Keep the scroll origin at the bottom. Native scroll anchoring holds
 		   the reader's position when they scroll back through older output. */
 		display: flex;
 		flex-direction: column-reverse;
 
-		padding: 0.5rem;
-		background: var(--bg-sub);
-		border-top: 0.1rem solid var(--surface4);
+		padding: 0.75rem 1rem;
+		background: rgba(0, 0, 0, 0.35);
+		border: 1px solid var(--border);
+		border-radius: var(--radius);
 	}
 
 	.log-content {
@@ -87,17 +89,7 @@ LogView.style = css`
 	}
 	.log-content :global(.log-error) { color: var(--error); }
 	.log-content :global(.log-warning) { color: var(--warning); }
-	.log-content :global(.log-default) { color: var(--fg); }
+	.log-content :global(.log-default) { color: var(--fg2); }
 	.log-content :global(.log-info) { color: var(--info); }
-	.log-content :global(.log-debug) { color: var(--fg4); }
-
-	::-webkit-scrollbar {
-		width: 10px;
-	}
-	::-webkit-scrollbar-track {
-		background: var(--surface3);
-	}
-	::-webkit-scrollbar-thumb {
-		background: var(--surface6);
-	}
+	.log-content :global(.log-debug) { color: var(--fg5); }
 `;

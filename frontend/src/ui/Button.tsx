@@ -30,34 +30,33 @@ export function Button(
 }
 Button.style = css`
 	:scope {
-		display: flex;
+		display: inline-flex;
 		align-items: center;
 		justify-content: center;
 		flex-shrink: 0;
-		border: none;
-		border-radius: 20rem;
-		padding: 0.5rem;
+		border: 1px solid transparent;
+		border-radius: var(--button-radius, 999px);
+		padding: 0.55rem 1.1rem;
 		font-family: var(--font-body);
+		font-size: 0.95rem;
+		font-weight: 600;
+		line-height: 1.2;
 		cursor: pointer;
 		user-select: none;
 		-webkit-user-select: none;
-		transform-origin: 50% 100%;
-		perspective: 1250px;
 		transition:
 			background 0.15s,
 			color 0.15s,
 			transform 0.15s,
-			border-color 0.15s;
-	}
-	:scope:not(:disabled, .type-listitem) {
-		--border-color: color-mix(in srgb, var(--fg) 10.5%, transparent);
-		box-shadow: inset 0 -0.85px 1px 0 var(--border-color);
+			border-color 0.15s,
+			box-shadow 0.15s,
+			filter 0.15s;
 	}
 	:scope:not(:disabled):hover {
-		transform: rotate3d(1, 0, 0, 7.5deg);
+		transform: translateY(-1px);
 	}
 	:scope:not(:disabled):active {
-		transform: rotate3d(1, 0, 0, 17.5deg);
+		transform: translateY(0);
 	}
 	:scope:focus-visible {
 		outline: 2px solid var(--accent);
@@ -65,62 +64,68 @@ Button.style = css`
 	}
 	:scope.icon-full :global(svg),
 	:scope.icon-left :global(svg) {
-		width: 1.5rem;
-		height: 1.5rem;
+		width: 1.25rem;
+		height: 1.25rem;
 	}
 	:scope.icon-full {
-		border-radius: 4rem;
+		padding: 0.55rem;
+		border-radius: 999px;
 	}
 	:scope.icon-left {
-		gap: 0.25rem;
+		gap: 0.45rem;
 	}
 	:scope.type-primary {
-		background: var(--accent);
-		color: var(--fg);
-		--border-color: color-mix(in srgb, var(--accent) 55%, var(--fg));
+		background: linear-gradient(180deg, #b0e3a6, var(--accent-strong));
+		color: #06130a;
+		border-color: rgba(255, 255, 255, 0.18);
+		box-shadow: 0 6px 20px var(--accent-glow), inset 0 1px 0 rgba(255, 255, 255, 0.25);
+	}
+	:scope.type-primary:not(:disabled):hover {
+		filter: brightness(1.08);
+		box-shadow: 0 8px 26px var(--accent-glow), inset 0 1px 0 rgba(255, 255, 255, 0.3);
+	}
+	:scope.type-primary:not(:disabled):active {
+		filter: brightness(0.95);
 	}
 	:scope.type-normal,
 	:scope.type-listaction {
-		background: var(--surface1);
+		background: var(--surface2);
 		color: var(--fg);
+		border-color: var(--border);
+	}
+	:scope.type-normal:not(:disabled):hover,
+	:scope.type-listaction:not(:disabled):hover {
+		background: var(--surface3);
+		border-color: var(--border-strong);
+	}
+	:scope.type-normal:not(:disabled):active,
+	:scope.type-listaction:not(:disabled):active {
+		background: var(--surface4);
 	}
 	:scope.type-listitem {
 		background: transparent;
 		color: var(--fg);
-		border-radius: 0.85rem;
-		padding-block: 0.75rem;
-		padding-inline: 0.5rem;
-		transition-duration: 0.1s;
-	}
-	:scope.type-primary:not(:disabled):hover {
-		background: color-mix(in srgb, var(--accent) 80%, white);
-	}
-	:scope.type-primary:not(:disabled):active {
-		background: color-mix(in srgb, var(--accent) 70%, white);
-	}
-	:scope.type-normal:not(:disabled):hover {
-		background: var(--surface3);
-	}
-	:scope.type-normal:not(:disabled):active {
-		background: var(--surface4);
+		border-radius: 0.75rem;
+		padding-block: 0.6rem;
+		padding-inline: 0.75rem;
+		border-color: transparent;
 	}
 	:scope.type-listitem:not(:disabled):hover {
-		background: var(--surface0);
-	}
-	:scope.type-listitem:not(:disabled):active {
 		background: var(--surface1);
 	}
-	:scope.type-listaction:not(:disabled):hover {
+	:scope.type-listitem:not(:disabled):active {
 		background: var(--surface2);
 	}
-	:scope.type-listaction:not(:disabled):active {
-		background: var(--surface3);
-	}
 	:scope:disabled {
-		background: var(--surface0);
-		color: var(--surface6);
+		background: var(--surface1);
+		color: var(--fg6);
+		border-color: var(--border);
 		cursor: not-allowed;
-		border-color: transparent;
+		box-shadow: none;
+	}
+	:scope.type-primary:disabled {
+		background: var(--surface2);
+		color: var(--fg6);
 	}
 `;
 

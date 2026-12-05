@@ -1,0 +1,54 @@
+name: Launcher tests
+
+on:
+  pull_request:
+  push:
+    branches: [master, 'arena/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  launcher:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+      - run: |
+          if ! pnpm install --frozen-lockfile 2>&1 | tee "$RUNNER_TEMP/pnpm-install.log"; then
+            python3 -c 'import os; from pathlib import Path; message = (Path(os.environ["RUNNER_TEMP"]) / "pnpm-install.log").read_text(errors="replace")[-6000:]; print("::error title=Dependency installation failed::" + message.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A"))'
+            exit 1
+          fi
+        working-directory: frontend
+      - run: pnpm test && pnpm build
+        working-directory: frontend
+      - run: pnpm exec playwright install --with-deps chromium
+        working-directory: frontend
+      - run: pnpm test:e2e
+        working-directory: frontend
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: launcher-test-results
+          path: frontend/test-results/
+          retention-days: 7
+
+  bridge:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - run: python3 build-lwjgl-compat.py test
+      - run: python3 -m py_compile build-ikvmc.py build-lwjgl-compat.py
+      - run: python3 build-ikvmc.py emit

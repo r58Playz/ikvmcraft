@@ -70,7 +70,7 @@ static partial class IkvmWasm
             Directory.CreateDirectory(GameDirectoryPath);
             Directory.SetCurrentDirectory(GameDirectoryPath);
 
-            Emscripten.MountFetch(0, fetchbase + "/image", "/ikvm");
+            Emscripten.MountFetch(0, fetchbase.TrimEnd('/') + "/image", "/ikvm");
             // JDK 25's home: its configuration in conf/, data in lib/, and the libraries the JDK looks up by file before
             // it loads them (they are linked into the wasm; the image has placeholders)
             Emscripten.MountFetchDir(0, "/ikvm/bin");
@@ -198,6 +198,8 @@ static partial class IkvmWasm
     {
         try
         {
+            if (string.IsNullOrWhiteSpace(version) || version.Contains('/') || version.Contains('\\') || version is "." or "..")
+                throw new ArgumentException("Invalid Minecraft version id.", nameof(version));
             Console.WriteLine($"[IKVM] running mc {version}");
             ApplyGameOptionOverrides();
 

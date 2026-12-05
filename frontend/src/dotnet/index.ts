@@ -7,9 +7,11 @@ import wispClientUrl from "../../node_modules/@mercuryworkshop/wisp-js/dist/wisp
 import { opfsInvalidate } from "../opfs";
 import { fetchResource } from "./resources.js";
 
-const wasm: ModuleAPI = await eval(`import("/_framework/dotnet.js")`);
+// Keep the launcher usable without downloading the large runtime (and when a
+// developer is working only on the frontend). Load it only after Play.
+let wasm: ModuleAPI;
 const benchJar = (new URLSearchParams(location.search).get("jar") ?? "bench.jar").replace(/[^\w.-]/g, "");
-const dotnet = wasm.dotnet;
+let dotnet: ModuleAPI["dotnet"];
 let runtime: RuntimeAPI;
 let config: MonoConfig;
 let exports: any;
@@ -19,6 +21,8 @@ export interface MinecraftAuthInfo {
 	uuid: string;
 	accessToken: string;
 	userType: string;
+	/** Unauthenticated, local player. No Microsoft tokens are used. */
+	offline?: boolean;
 }
 
 export let dotnetState = createState({
@@ -131,9 +135,19 @@ function applyRuntimeOptionOverrides(options: string[]) {
 }
 
 export async function initDotnet(canvas: HTMLCanvasElement) {
-	// bench.jar is on the IKVM classpath at PreInit below, so it has to be in OPFS before that. `?bench&jar=<file>` runs
-	// another jar from public/ the same way (e.g. a test jar).
-	await provisionOpfsFile(benchJar, `/${benchJar}`);
+	if (!wasm) {
+		try {
+			const runtimeUrl = new URL("./_framework/dotnet.js", location.href).href;
+			wasm = await import(/* @vite-ignore */ runtimeUrl);
+			dotnet = wasm.dotnet;
+		} catch (cause) {
+			throw new Error("The game runtime is not available. Build it with ‘make build’ first, or reconnect to download the runtime from your host.", { cause });
+		}
+	}
+	// Benchmarks are opt-in; normal/offline play must not fetch bench.jar.
+	if (new URLSearchParams(location.search).has("bench")) {
+		await provisionOpfsFile(benchJar, `/${benchJar}`);
+	}
 
 	console.time("dotnet ");
 	//(globalThis as any).GLFW3_DEBUG = true;
@@ -302,7 +316,7 @@ export async function initDotnet(canvas: HTMLCanvasElement) {
 
 	console.debug("PreInit...");
 	await runtime.runMain();
-	const fetchbase = location.origin + location.pathname;
+	const fetchbase = new URL("./", location.href).href;
 	const sysProps: [string, string][] = [
 		["org.lwjgl.util.Debug", "true"],
 		["org.lwjgl.util.DebugLoader", "true"],
@@ -316,7 +330,7 @@ export async function initDotnet(canvas: HTMLCanvasElement) {
 
 	await exports.IkvmWasm.PreInit(
 		fetchbase,
-		[`/libsdl/${benchJar}`],
+		new URLSearchParams(location.search).has("bench") ? [`/libsdl/${benchJar}`] : [],
 		getDlls().map((x) => `${x[0]}|${x[1]}`),
 		sysProps
 	);

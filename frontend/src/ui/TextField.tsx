@@ -7,6 +7,7 @@ export function TextField(
 		placeholder?: string;
 		class?: string;
 		type?: string;
+		disabled?: boolean;
 	}>,
 ) {
 	return (
@@ -17,30 +18,42 @@ export function TextField(
 			)}
 			placeholder={use(this.placeholder)}
 			value={use(this.value)}
+			disabled={use(this.disabled)}
 			on:keydown={this["on:keydown"] || (() => {})}
+			spellcheck="false"
+			autocomplete="off"
 		/>
 	);
 }
 TextField.style = css`
 	:scope {
 		min-width: 0;
-		border: 0.1rem solid var(--surface1);
-		border-radius: 4rem;
-		background: var(--bg-sub);
+		width: 100%;
+		border: 1px solid var(--border);
+		border-radius: 0.75rem;
+		background: var(--surface0);
 		color: var(--fg);
-		padding: 0.5em 0.5em 0.5em 0.75rem;
-		font-family: var(--font-body);
-		transition: border-color 0.1s ease;
+		padding: 0.6rem 0.85rem;
+		font-family: var(--font-mono);
+		font-size: 0.95rem;
+		transition:
+			border-color 0.15s,
+			box-shadow 0.15s,
+			background 0.15s;
 	}
-	:scope:hover {
-		border-color: var(--surface2);
+	:scope:hover:not(:disabled) {
+		border-color: var(--border-strong);
 	}
 	:scope:focus {
 		border-color: var(--accent);
-		outline: 2px solid var(--accent);
-		outline-offset: 2px;
+		box-shadow: 0 0 0 3px var(--accent-soft);
+		outline: none;
+	}
+	:scope:disabled {
+		opacity: 0.55;
+		cursor: not-allowed;
 	}
 	:scope::placeholder {
-		color: var(--surface5);
+		color: var(--fg6);
 	}
 `;

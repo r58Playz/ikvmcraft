@@ -5,6 +5,7 @@ using System.Linq;
 using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Text.RegularExpressions;
 
 internal sealed class IkvmcManifest
 {
@@ -61,7 +62,7 @@ internal sealed class IkvmcManifest
 	public IkvmClassLoaderDll[] AlwaysReplaceDlls()
 	{
 		return (from bundle in Bundles
-				where bundle.AlwaysReplace
+				where bundle.AlwaysReplace && bundle.MinecraftEra != "legacy"
 				select (bundle.Prefixes, bundle.AssemblyName)).ToArray();
 	}
 
@@ -74,6 +75,10 @@ internal sealed class IkvmcManifest
 	/// </summary>
 	public IkvmcMatchResult MatchVersion(JsonElement versionRoot)
 	{
+		var versionId = versionRoot.TryGetProperty("version", out var versionNode) ? versionNode.GetString()
+			: versionRoot.TryGetProperty("id", out var idNode) ? idNode.GetString() : "";
+		var parsed = Regex.Match(versionId ?? "", @"^1\.(\d+)(?:\.|$|-)");
+		var legacy = parsed.Success && int.TryParse(parsed.Groups[1].Value, out var minor) && minor < 13;
 		var availableGavs = new HashSet<string>(StringComparer.Ordinal);
 		if (versionRoot.TryGetProperty("libraries", out var librariesNode) && librariesNode.ValueKind == JsonValueKind.Array)
 		{
@@ -93,6 +98,7 @@ internal sealed class IkvmcManifest
 
 		foreach (var bundle in Bundles)
 		{
+			if (bundle.MinecraftEra == "legacy" && !legacy || bundle.MinecraftEra == "modern" && legacy) continue;
 			if (bundle.AlwaysReplace)
 			{
 				activeDlls.Add((bundle.Prefixes, bundle.AssemblyName));
@@ -169,6 +175,7 @@ internal sealed class IkvmcBundle
 	public string AssemblyName { get; init; } = string.Empty;
 	public string[] Prefixes { get; init; } = Array.Empty<string>();
 	public bool AlwaysReplace { get; init; }
+	public string MinecraftEra { get; init; }
 	public IkvmcBundleJar[] Jars { get; init; } = Array.Empty<IkvmcBundleJar>();
 	public IkvmcBundleJar[] HideJars { get; init; } = Array.Empty<IkvmcBundleJar>();
 }

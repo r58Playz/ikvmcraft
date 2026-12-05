@@ -32,6 +32,7 @@ class Bundle:
     prefixes: list[str]      # class-name prefixes this DLL serves
     aot: bool = True
     always_replace: bool = False
+    minecraft_era: str | None = None  # modern / legacy; mutually exclusive LWJGL bundles
     # Extra "group:artifact:version" coords to drop from the JIT classpath whenever this bundle is
     # active. Use for jars that ship a *subset* of classes under this bundle's prefixes (e.g. Mojang's
     # patchy, which bundles a patched io.netty.bootstrap.Bootstrap): leaving them on the classpath lets
@@ -66,6 +67,17 @@ BUNDLES: list[Bundle] = [
         prefixes=["org.lwjgl."],
         aot=False,
         always_replace=True,
+        minecraft_era="modern",
+    ),
+    Bundle(
+        name="lwjgl2-compat",
+        output_dir="statics",
+        output_dll="ikvmc_lwjgl2-compat.dll",
+        jars=["file:statics/lwjgl2-compat.jar"],
+        prefixes=["org.lwjgl."],
+        aot=False,
+        always_replace=True,
+        minecraft_era="legacy",
     ),
     Bundle(
         name="log4j",
@@ -152,6 +164,8 @@ def parse_jar_ref(ref: str) -> ResolvedJar:
 
 def fetch(bundles: list[Bundle]) -> None:
     """Download every maven-sourced jar into jars/. file: refs are checked but never downloaded."""
+    if any(bundle.name == "lwjgl2-compat" for bundle in bundles):
+        subprocess.run([sys.executable, str(REPO_ROOT / "build-lwjgl-compat.py")], check=True)
     for bundle in bundles:
         for ref in bundle.jars:
             resolved = parse_jar_ref(ref)
@@ -226,6 +240,7 @@ def emit_manifest(bundles: list[Bundle]) -> None:
             "assemblyName": assembly_name,
             "prefixes": list(bundle.prefixes),
             "alwaysReplace": bundle.always_replace,
+            "minecraftEra": bundle.minecraft_era,
             "jars": jar_entries,
             "hideJars": hide_entries,
         })

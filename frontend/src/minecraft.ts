@@ -1,3 +1,9 @@
+import { legacyCompatibility, legacyAssetCopies, usesLegacyEntryPoint, PRE_16_ASSET_INDEX } from "./compatibility";
+import {
+	FALLBACK_MINECRAFT_VERSIONS, FALLBACK_FABRIC_LOADERS,
+	isSupportedMinecraftRelease, isFabricSupportedFor,
+	normalizeMinecraftVersion, type MinecraftVersionInfo,
+} from "./versions";
 import { console_debug } from "./dotnet/log";
 import { opfsInvalidate } from "./opfs";
 import { client } from "./net";
@@ -40,6 +46,8 @@ interface PrismVersionList {
 
 interface PrismVersionEntry {
 	version: string;
+	type?: string;
+	releaseTime?: string;
 }
 
 interface DownloadInfo {
@@ -61,10 +69,14 @@ interface PrismMinecraftVersion {
 	version?: string;
 	inheritsFrom?: string;
 	mainClass?: string;
+	tcmcraftLegacy?: boolean;
+	tcmcraftLegacyLaunch?: boolean;
+	requires?: Array<{ uid: string; suggests?: string; equals?: string }>;
 	type?: string;
 	assets?: string;
 	downloads?: {
 		client?: DownloadInfo;
+		client_mappings?: DownloadInfo;
 	};
 	mainJar?: {
 		downloads?: {
@@ -115,6 +127,8 @@ interface AssetIndexObject {
 
 interface AssetIndex {
 	objects: Record<string, AssetIndexObject>;
+	virtual?: boolean;
+	map_to_resources?: boolean;
 }
 
 interface AssetObjectDownload {
@@ -188,12 +202,104 @@ export interface DownloadFabricMinecraftVersionToOpfsOptions extends DownloadMin
 	intermediaryVersion?: string;
 	fabricVersionId?: string;
 	skipVanillaIfDownloaded?: boolean;
+	// When false (or when the Minecraft version predates Fabric), only the
+	// vanilla client is downloaded and the result's `version` is the plain
+	// Minecraft version id. Defaults to true for backwards compatibility.
+	useFabric?: boolean;
 }
 
 export interface DownloadFabricMinecraftVersionToOpfsResult extends DownloadMinecraftVersionToOpfsResult {
+	// "vanilla" when the vanilla-only path was taken (see `useFabric`).
 	loaderVersion: string;
 	intermediaryVersion: string;
 	inheritsFrom: string;
+}
+
+interface MojangVersionManifestList {
+	versions?: Array<{ id: string; type?: string; url?: string; time?: string }>;
+}
+
+// Every Minecraft version Mojang has published, newest first. Falls back to
+// Prism meta, then to the bundled list, so the picker still works offline.
+export async function fetchMinecraftVersions(): Promise<MinecraftVersionInfo[]> {
+	try {
+		const list = await fetchJson<MojangVersionManifestList>(DEFAULT_MOJANG_VERSION_MANIFEST_URL);
+		if (list.versions !== undefined && list.versions.length > 0) {
+			return list.versions.filter((entry) => entry.type === "release" && isSupportedMinecraftRelease(entry.id)).map((entry) => ({
+				id: entry.id,
+				type: entry.type ?? "release",
+				time: entry.time,
+				url: entry.url,
+			}));
+		}
+		throw new Error("Mojang version manifest was empty.");
+	} catch (mojangError) {
+		console.warn("[minecraft] Mojang version manifest unavailable, trying Prism meta.", mojangError);
+	}
+	try {
+		const list = await fetchJson<PrismVersionList>(
+			new URL("net.minecraft/index.json", DEFAULT_PRISM_META_BASE_URL).toString(),
+		);
+		if (list.versions !== undefined && list.versions.length > 0) {
+			return list.versions.filter((entry) => entry.type === "release" && isSupportedMinecraftRelease(entry.version))
+				.map((entry) => ({ id: entry.version, type: "release", time: entry.releaseTime }));
+		}
+		throw new Error("Prism version index was empty.");
+	} catch (prismError) {
+		console.warn("[minecraft] Prism version index unavailable, using bundled fallback list.", prismError);
+	}
+	return FALLBACK_MINECRAFT_VERSIONS.map((id) => ({ id, type: "release" }));
+}
+
+// Fabric Loader versions, newest first. Falls back to the bundled list.
+export async function fetchFabricLoaderVersions(): Promise<string[]> {
+	try {
+		const list = await fetchJson<PrismVersionList>(
+			new URL(`${FABRIC_LOADER_PACKAGE}/index.json`, DEFAULT_PRISM_META_BASE_URL).toString(),
+		);
+		const versions = (list.versions ?? []).map((entry) => entry.version).filter((v) => v !== undefined);
+		if (versions.length > 0) {
+			return versions;
+		}
+		throw new Error("Fabric loader index was empty.");
+	} catch (error) {
+		console.warn("[minecraft] Fabric loader index unavailable, using bundled fallback list.", error);
+		return [...FALLBACK_FABRIC_LOADERS];
+	}
+}
+
+// Version ids already downloaded into OPFS (ikvmcraft/versions/*).
+export async function listInstalledVersions(
+	opfsRootDirectory: string = DEFAULT_OPFS_ROOT_DIRECTORY,
+): Promise<string[]> {
+	try {
+		const root = await navigator.storage.getDirectory();
+		const ikvmcraft = await root.getDirectoryHandle(opfsRootDirectory);
+		const versions = await ikvmcraft.getDirectoryHandle("versions");
+		const names: string[] = [];
+		// FileSystemDirectoryHandle async iteration lives in lib.dom.asynciterable.
+		for await (const [name, entry] of versions as any) {
+			if (entry.kind !== "directory") continue;
+			try {
+				await entry.getFileHandle(CLIENT_JAR_FILENAME);
+				await entry.getFileHandle(VERSION_MANIFEST_FILENAME);
+				try {
+					await entry.getFileHandle("installed.json");
+				} catch (error) {
+					if (!isNotFoundError(error) || !(await isMinecraftVersionDownloaded(name, {
+						opfsRootDirectory, verification: "size", verifyClientMappings: false,
+					}))) continue;
+					// Upgrades from ikvmcraft have no completion marker. Verify them
+					// locally before migrating; never list an interrupted install.
+					await writeFileToOpfs(root, `${opfsRootDirectory}/versions/${name}/installed.json`, JSON.stringify({ schema: 1, version: name }));
+				}
+				names.push(name as string);
+			} catch { /* Interrupted installs aren't installed profiles. */ }
+		}
+		return names;
+	} catch {
+		return [];
+	}
 }
 
 function ensureTrailingSlash(url: string): string {
@@ -670,6 +776,12 @@ function isNotFoundError(error: unknown): boolean {
 	return error instanceof DOMException && error.name === "NotFoundError";
 }
 
+async function beginInstall(root: FileSystemDirectoryHandle, versionDirectory: string): Promise<void> {
+	const directory = await getOrCreateDirectory(root, splitPath(versionDirectory));
+	try { await directory.removeEntry("installed.json"); }
+	catch (error) { if (!isNotFoundError(error)) throw error; }
+}
+
 async function getDirectoryIfExists(
 	root: FileSystemDirectoryHandle,
 	pathSegments: string[],
@@ -1044,7 +1156,7 @@ async function downloadMinecraftVersionToOpfsImpl(
 		DEFAULT_MAX_CONCURRENT_LIBRARY_DOWNLOADS,
 	);
 
-	const requestedVersion = ensureSafePathSegment(version, "version");
+	const requestedVersion = ensureSafePathSegment(normalizeMinecraftVersion(version), "version");
 	const versionListUrl = new URL("net.minecraft/index.json", prismMetaBaseUrl).toString();
 	const versionList = await fetchJson<PrismVersionList>(versionListUrl);
 	const selectedVersion = versionList.versions.find((entry) => entry.version === requestedVersion);
@@ -1058,32 +1170,45 @@ async function downloadMinecraftVersionToOpfsImpl(
 	).toString();
 	const versionManifestText = await fetchText(versionManifestUrl);
 	const versionManifest = JSON.parse(versionManifestText) as PrismMinecraftVersion;
+	Object.assign(versionManifest, legacyCompatibility(requestedVersion));
+	// Prism separates LWJGL (including JInput on older releases) into a
+	// required package instead of repeating those libraries in every version.
+	for (const dependency of versionManifest.requires ?? []) {
+		if (dependency.uid !== "org.lwjgl" && dependency.uid !== "org.lwjgl3") continue;
+		const dependencyVersion = dependency.equals ?? dependency.suggests;
+		if (!dependencyVersion) throw new Error(`Missing ${dependency.uid} version in Minecraft metadata.`);
+		const manifest = await fetchPrismPackageManifest<PrismFabricManifest>(prismMetaBaseUrl, dependency.uid, dependencyVersion);
+		versionManifest.libraries = [...(versionManifest.libraries ?? []), ...(manifest.libraries ?? [])];
+	}
+	if (!versionManifest.mainClass && usesLegacyEntryPoint(requestedVersion)) {
+		versionManifest.mainClass = "net.minecraft.client.Minecraft";
+	}
 
 	const clientDownload = resolveClientDownload(versionManifest);
 	if (clientDownload === undefined) {
 		throw new Error(`Version '${selectedVersion.version}' does not define a client download (checked 'downloads.client' and 'mainJar.downloads.artifact').`);
 	}
 
-	const assetIndexDownload = versionManifest.assetIndex;
-	if (assetIndexDownload === undefined) {
-		throw new Error(
-			`Version '${selectedVersion.version}' does not define 'assetIndex' (legacy assets pipeline is not supported).`,
-		);
-	}
+	// Early versions kept textures in the jar but downloaded sound/music to
+	// resources/. They still need the archived pre-1.6 asset index.
+	const assetIndexDownload = versionManifest.assetIndex ?? (usesLegacyEntryPoint(requestedVersion) ? PRE_16_ASSET_INDEX : undefined);
+	if (!assetIndexDownload) throw new Error(`Minecraft '${requestedVersion}' has no asset index metadata.`);
+	versionManifest.assetIndex = assetIndexDownload;
 
 	const resolvedVersion = ensureSafePathSegment(
 		versionManifest.id ?? versionManifest.version ?? selectedVersion.version,
 		"resolved version",
 	);
 	const assetIndexId = ensureSafePathSegment(
-		assetIndexDownload.id ?? versionManifest.assets ?? resolvedVersion,
+		assetIndexDownload?.id ?? versionManifest.assets ?? resolvedVersion,
 		"asset index id",
 	);
 
 	const root = await navigator.storage.getDirectory();
 	const versionDirectory = `${opfsRootDirectory}/versions/${resolvedVersion}`;
 	const versionJsonPath = `${versionDirectory}/${VERSION_MANIFEST_FILENAME}`;
-	await writeFileToOpfs(root, versionJsonPath, versionManifestText);
+	await beginInstall(root, versionDirectory);
+	await writeFileToOpfs(root, versionJsonPath, JSON.stringify(versionManifest));
 
 	const libraries = collectLibraryDownloads(versionManifest.libraries, libraryBaseUrl, minecraftOsName);
 	const libraryProgress = new DownloadProgressReporter("libraries", libraries, options.onProgress);
@@ -1106,7 +1231,9 @@ async function downloadMinecraftVersionToOpfsImpl(
 		`client jar '${resolvedVersion}'`, (bytes) => clientProgress.update(0, bytes));
 	clientProgress.complete(0, clientSize);
 
-	const clientMappingsDownload = await resolveMojangClientMappingsDownload(resolvedVersion, mojangVersionManifestUrl);
+	const clientMappingsDownload = usesLegacyEntryPoint(resolvedVersion) || versionManifest.tcmcraftLegacy
+		? null : await resolveMojangClientMappingsDownload(resolvedVersion, mojangVersionManifestUrl);
+	versionManifest.downloads = { ...versionManifest.downloads, client_mappings: clientMappingsDownload ?? undefined };
 	let clientMappingsPath: string | null = null;
 	if (clientMappingsDownload !== null) {
 		const mappingsProgress = new DownloadProgressReporter("mappings", [clientMappingsDownload], options.onProgress);
@@ -1122,34 +1249,30 @@ async function downloadMinecraftVersionToOpfsImpl(
 		mappingsProgress.complete(0, size);
 	}
 
-	new DownloadProgressReporter("metadata", [], options.onProgress);
 	const assetIndexPath = `${opfsRootDirectory}/assets/indexes/${assetIndexId}.json`;
-	await ensureDownloadedFile(
-		root,
-		assetIndexPath,
-		assetIndexDownload.url,
-		assetIndexDownload,
-		`asset index '${assetIndexId}'`,
-	);
-	const assetIndexText = await readFileText(root, assetIndexPath);
-	const parsedAssetIndex = JSON.parse(assetIndexText) as AssetIndex;
-
+	new DownloadProgressReporter("metadata", [], options.onProgress);
+	await ensureDownloadedFile(root, assetIndexPath, assetIndexDownload.url, assetIndexDownload, `asset index '${assetIndexId}'`);
+	const parsedAssetIndex = JSON.parse(await readFileText(root, assetIndexPath)) as AssetIndex;
 	const assetObjects = collectAssetObjects(parsedAssetIndex);
 	const assetProgress = new DownloadProgressReporter("assets", assetObjects, options.onProgress);
 	await runConcurrently(assetObjects, maxConcurrentAssetDownloads, async (assetObject, index) => {
 		const prefix = assetObject.hash.slice(0, 2);
 		const objectUrl = new URL(`${prefix}/${assetObject.hash}`, resourceBaseUrl).toString();
 		const objectPath = `${opfsRootDirectory}/assets/objects/${prefix}/${assetObject.hash}`;
-		const size = await ensureDownloadedFile(
-			root,
-			objectPath,
-			objectUrl,
-			{ sha1: assetObject.hash, size: assetObject.size },
-			`asset object '${assetObject.hash}'`,
-			(bytes) => assetProgress.update(index, bytes),
-		);
+		const size = await ensureDownloadedFile(root, objectPath, objectUrl,
+			{ sha1: assetObject.hash, size: assetObject.size }, `asset object '${assetObject.hash}'`,
+			bytes => assetProgress.update(index, bytes));
 		assetProgress.complete(index, size);
 	});
+	const namedAssets = legacyAssetCopies(parsedAssetIndex, assetIndexId, opfsRootDirectory);
+	await runConcurrently(namedAssets, maxConcurrentAssetDownloads, async asset => {
+		await copyFileInOpfs(root, asset.source, asset.destination);
+	});
+	await getOrCreateDirectory(root, [opfsRootDirectory, "libraries"]);
+	// Persist normalized metadata (including mapping integrity) and only then
+	// publish a completion marker. Cached verification needs no network.
+	await writeFileToOpfs(root, versionJsonPath, JSON.stringify(versionManifest));
+	await writeFileToOpfs(root, `${versionDirectory}/installed.json`, JSON.stringify({ schema: 1, version: resolvedVersion }));
 
 	return {
 		version: resolvedVersion,
@@ -1179,7 +1302,7 @@ async function isMinecraftVersionDownloadedImpl(
 	version: string,
 	options: IsMinecraftVersionDownloadedOptions,
 ): Promise<boolean> {
-	const resolvedVersion = ensureSafePathSegment(version, "version");
+	const resolvedVersion = ensureSafePathSegment(normalizeMinecraftVersion(version), "version");
 	const opfsRootDirectory = ensureSafePathSegment(
 		options.opfsRootDirectory ?? DEFAULT_OPFS_ROOT_DIRECTORY,
 		"OPFS root directory",
@@ -1188,7 +1311,6 @@ async function isMinecraftVersionDownloadedImpl(
 	const verifyAssetObjects = options.verifyAssetObjects ?? true;
 	const verification = options.verification ?? "exists";
 	const verifyClientMappings = options.verifyClientMappings ?? true;
-	const mojangVersionManifestUrl = options.mojangVersionManifestUrl ?? DEFAULT_MOJANG_VERSION_MANIFEST_URL;
 	const maxConcurrentAssetChecks = ensurePositiveInteger(
 		options.maxConcurrentAssetChecks ?? DEFAULT_MAX_CONCURRENT_ASSET_CHECKS,
 		DEFAULT_MAX_CONCURRENT_ASSET_CHECKS,
@@ -1220,10 +1342,7 @@ async function isMinecraftVersionDownloadedImpl(
 	}
 
 	const assetIndexDownload = versionManifest.assetIndex;
-	if (assetIndexDownload === undefined) {
-		warnDownloadCheckFailure(`Version manifest for '${resolvedVersion}' is missing asset index metadata.`);
-		return false;
-	}
+	if (!assetIndexDownload) return false;
 
 	const clientDownload = resolveClientDownload(versionManifest);
 	if (clientDownload === undefined) {
@@ -1263,47 +1382,20 @@ async function isMinecraftVersionDownloadedImpl(
 		return false;
 	}
 
-	if (verifyClientMappings) {
-		const mappingsLookupVersion = versionManifest.inheritsFrom ?? resolvedVersion;
-		let clientMappingsDownload: DownloadInfo | null = null;
-		let clientMappingsLookupFailed = false;
+	if (verifyClientMappings && versionManifest.downloads?.client_mappings) {
 		try {
-			clientMappingsDownload = await resolveMojangClientMappingsDownload(mappingsLookupVersion, mojangVersionManifestUrl);
+			await verifyOpfsFile(root, `${versionDirectory}/${CLIENT_MAPPINGS_FILENAME}`,
+				versionManifest.downloads.client_mappings, `client mappings '${resolvedVersion}'`, verification);
 		} catch (error) {
-			clientMappingsLookupFailed = true;
-			warnDownloadCheckFailure(
-				`Could not consult Mojang manifest to verify client mappings for '${mappingsLookupVersion}' — skipping mappings check.`,
-				error,
-			);
-		}
-
-		const clientMappingsPath = `${versionDirectory}/${CLIENT_MAPPINGS_FILENAME}`;
-		if (clientMappingsDownload !== null) {
-			try {
-				await verifyOpfsFile(
-					root,
-					clientMappingsPath,
-					{ sha1: clientMappingsDownload.sha1, size: clientMappingsDownload.size },
-					`client mappings '${mappingsLookupVersion}'`,
-					verification,
-				);
-			} catch (error) {
-				warnDownloadCheckFailure(`Client mappings check failed for '${mappingsLookupVersion}'.`, error);
-				return false;
-			}
-		} else if (!clientMappingsLookupFailed) {
-			if (await fileExists(root, clientMappingsPath)) {
-				warnDownloadCheckFailure(
-					`Stale ${CLIENT_MAPPINGS_FILENAME} at '${clientMappingsPath}': Mojang manifest does not declare client mappings for '${mappingsLookupVersion}'.`,
-				);
-			}
+			warnDownloadCheckFailure(`Client mappings check failed for '${resolvedVersion}'.`, error);
+			return false;
 		}
 	}
 
 	let assetIndexId: string;
 	try {
 		assetIndexId = ensureSafePathSegment(
-			assetIndexDownload.id ?? versionManifest.assets ?? resolvedVersion,
+			assetIndexDownload!.id ?? versionManifest.assets ?? resolvedVersion,
 			"asset index id",
 		);
 	} catch (error) {
@@ -1316,7 +1408,7 @@ async function isMinecraftVersionDownloadedImpl(
 		await verifyOpfsFile(
 			root,
 			assetIndexPath,
-			{ sha1: assetIndexDownload.sha1, size: assetIndexDownload.size },
+			{ sha1: assetIndexDownload!.sha1, size: assetIndexDownload!.size },
 			`asset index '${assetIndexId}'`,
 			verification,
 		);
@@ -1336,6 +1428,16 @@ async function isMinecraftVersionDownloadedImpl(
 		assetObjects = collectAssetObjects(assetIndex);
 	} catch (error) {
 		warnDownloadCheckFailure(`Failed to read asset index at '${assetIndexPath}'.`, error);
+		return false;
+	}
+
+	try {
+		const assetIndex = JSON.parse(await readFileText(root, assetIndexPath)) as AssetIndex;
+		await runConcurrently(legacyAssetCopies(assetIndex, assetIndexId, opfsRootDirectory), maxConcurrentAssetChecks, async asset => {
+			await verifyOpfsFile(root, asset.destination, { sha1: asset.hash, size: asset.size }, `legacy asset '${asset.destination}'`, verification);
+		});
+	} catch (error) {
+		warnDownloadCheckFailure("Legacy asset layout is incomplete.", error);
 		return false;
 	}
 
@@ -1425,8 +1527,26 @@ async function downloadFabricMinecraftVersionToOpfsImpl(
 		options.maxConcurrentLibraryDownloads ?? DEFAULT_MAX_CONCURRENT_LIBRARY_DOWNLOADS,
 		DEFAULT_MAX_CONCURRENT_LIBRARY_DOWNLOADS,
 	);
-	const requestedMcVersion = ensureSafePathSegment(mcVersion, "minecraft version");
+	const requestedMcVersion = ensureSafePathSegment(normalizeMinecraftVersion(mcVersion), "minecraft version");
 	const skipVanillaIfDownloaded = options.skipVanillaIfDownloaded ?? true;
+
+	// Vanilla-only when the caller asked for it, or when Fabric does not
+	// exist for this Minecraft version (1.0.0-1.12.2).
+	const useFabric = (options.useFabric ?? true) && isFabricSupportedFor(requestedMcVersion);
+	if (!useFabric) {
+		if (options.useFabric ?? true) {
+			console.warn(
+				`[minecraft] Fabric is not available for Minecraft '${requestedMcVersion}' (Fabric starts at 1.13); downloading vanilla only.`,
+			);
+		}
+		const vanilla = await downloadMinecraftVersionToOpfsImpl(requestedMcVersion, options);
+		return {
+			...vanilla,
+			loaderVersion: "vanilla",
+			intermediaryVersion: requestedMcVersion,
+			inheritsFrom: requestedMcVersion,
+		};
+	}
 
 	const shouldDownloadVanilla = !skipVanillaIfDownloaded
 		|| !(await isMinecraftVersionDownloaded(requestedMcVersion, {
@@ -1458,10 +1578,16 @@ async function downloadFabricMinecraftVersionToOpfsImpl(
 	);
 
 	new DownloadProgressReporter("metadata", [], options.onProgress);
-	const [loaderManifest, intermediaryManifest] = await Promise.all([
-		fetchPrismPackageManifest<PrismFabricManifest>(prismMetaBaseUrl, FABRIC_LOADER_PACKAGE, loaderVersion),
-		fetchPrismPackageManifest<PrismFabricManifest>(prismMetaBaseUrl, FABRIC_INTERMEDIARY_PACKAGE, intermediaryVersion),
-	]);
+	let loaderManifest: PrismFabricManifest;
+	let intermediaryManifest: PrismFabricManifest;
+	try {
+		[loaderManifest, intermediaryManifest] = await Promise.all([
+			fetchPrismPackageManifest<PrismFabricManifest>(prismMetaBaseUrl, FABRIC_LOADER_PACKAGE, loaderVersion),
+			fetchPrismPackageManifest<PrismFabricManifest>(prismMetaBaseUrl, FABRIC_INTERMEDIARY_PACKAGE, intermediaryVersion),
+		]);
+	} catch (cause) {
+		throw new Error(`Fabric ${loaderVersion} is not available for Minecraft ${requestedMcVersion}, or its metadata could not be reached. Choose Vanilla or try another loader version.`, { cause });
+	}
 
 	if (loaderManifest.mainClass === undefined || loaderManifest.mainClass.trim().length === 0) {
 		throw new Error(`Fabric loader '${loaderVersion}' manifest is missing 'mainClass'.`);
@@ -1508,6 +1634,7 @@ async function downloadFabricMinecraftVersionToOpfsImpl(
 		libraries: mergedLibraries,
 	};
 	const mergedManifestText = JSON.stringify(mergedManifest, null, 2);
+	await beginInstall(root, fabricVersionDirectory);
 	await writeFileToOpfs(root, fabricVersionJsonPath, mergedManifestText);
 
 	await copyFileInOpfs(root, vanillaClientJarPath, fabricClientJarPath);
@@ -1529,6 +1656,8 @@ async function downloadFabricMinecraftVersionToOpfsImpl(
 
 	const totalLibraryCount = (vanillaResult?.libraryCount ?? collectLibraryDownloads(vanillaManifest.libraries, libraryBaseUrl, minecraftOsName).length)
 		+ fabricLibraries.length;
+
+	await writeFileToOpfs(root, `${fabricVersionDirectory}/installed.json`, JSON.stringify({ schema: 1, version: fabricVersionId }));
 
 	return {
 		version: fabricVersionId,
