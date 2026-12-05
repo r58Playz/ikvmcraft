@@ -1,6 +1,7 @@
 import { css, type FC } from "dreamland/core";
 import { initDotnet, play, dotnetState, type MinecraftAuthInfo } from "./dotnet";
 import { dumpWasmJit } from "./dotnet/jitbench";
+import { GraphicsCompatibilityError, requireWebGpuAdapter } from "./graphics";
 import { downloadFabricMinecraftVersionToOpfs, isMinecraftVersionDownloaded, type MinecraftDownloadProgress } from "./minecraft";
 import { launchVersionId, isLegacyMinecraftVersion, type LoaderKind } from "./versions";
 import { returnToLauncher } from "./launchWindow";
@@ -63,7 +64,10 @@ export function Runner(this: FC<
 				return;
 			}
 			if (!navigator.storage?.getDirectory) throw new Error("Your browser doesn't provide the storage Minecraft needs. Try a recent desktop Chromium browser outside private browsing.");
-			if (!("gpu" in navigator)) throw new Error("WebGPU is unavailable in this browser. Use a WebGPU-enabled desktop browser to play.");
+			this.stage = "Checking WebGPU graphics";
+			// Do this in the actual game document before importing WASM, spawning
+			// runtime workers, or downloading game files. API presence is not enough.
+			await requireWebGpuAdapter();
 			if (!runtimeReady) {
 				this.stage = "Starting the browser runtime";
 				await initDotnet(this.canvas);
@@ -95,7 +99,7 @@ export function Runner(this: FC<
 		} catch (error) {
 			console.error("Minecraft launch failed", error);
 			this.running = false;
-			this.stage = "A small bump in the road.";
+			this.stage = error instanceof GraphicsCompatibilityError ? "Graphics unavailable." : "A small bump in the road.";
 			this.error = error instanceof Error ? error.message : String(error);
 			this.progress = null;
 		} finally { this.starting = false; }
@@ -115,7 +119,7 @@ export function Runner(this: FC<
 				<div class="launch-overlay" class:gone={use(this.stage).map(stage => !stage)}>
 					<div class="overlay-art" /><div class="overlay-content">
 						{use(this.error).map(error => error ? <span class="error-icon"><Icon icon={iconWarning} /></span> : <span class="loading-cube" class:stopped={use(this.starting).not()}>◇</span>)}
-						<p class="overlay-kicker">MINECRAFT {this.version}</p><h1 role="status">{use(this.stage)}</h1>
+						<p class="overlay-kicker">MINECRAFT {this.version}</p><h1 aria-live="polite">{use(this.stage)}</h1>
 						{use(this.error).map(error => error ? <div class="launch-error" role="alert">{error}</div> : <p class="overlay-hint">{this.auth.offline ? "No sign-in. Just your next adventure." : "Good things take a little loading."}</p>)}
 						{use(this.progress).map(progress => {
 							if (!progress || !progress.totalFiles) return null;

@@ -1,0 +1,85 @@
+name: Native WebGL2 proof
+
+on:
+  pull_request:
+    paths:
+      - 'native/webgl2/**'
+      - 'frontend/native-tests/**'
+      - 'frontend/playwright.native.config.ts'
+      - 'frontend/package.json'
+      - 'frontend/pnpm-lock.yaml'
+      - '.github/workflows/native-webgl2.yml'
+  push:
+    branches: [master]
+    paths:
+      - 'native/webgl2/**'
+      - 'frontend/native-tests/**'
+      - 'frontend/playwright.native.config.ts'
+      - 'frontend/package.json'
+      - 'frontend/pnpm-lock.yaml'
+      - '.github/workflows/native-webgl2.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  native-webgl2:
+    name: Desktop GL draw/readback without WebGPU
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: frontend/package.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+      - name: Install test dependencies
+        working-directory: frontend
+        env:
+          NODE_ENV: development
+        run: pnpm install --frozen-lockfile
+      - name: Install browser
+        working-directory: frontend
+        run: pnpm exec playwright install --with-deps chromium
+      - name: Fetch the existing runtime's pinned Emscripten SDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 3 \
+            'https://github.com/r58Playz/FNA-WASM-Build/releases/download/192bd21d-7689-46d3-a0d9-53ea3df5feaf/emsdk.zip' \
+            --output "$RUNNER_TEMP/tcm-emsdk.zip"
+          echo "7b09b6742facc4351fbf192576f08e063b93a7085c86ca119d25c0b86b445a55  $RUNNER_TEMP/tcm-emsdk.zip" | sha256sum --check
+          mkdir -p "$RUNNER_TEMP/tcm-native-sdk"
+          unzip -q "$RUNNER_TEMP/tcm-emsdk.zip" -d "$RUNNER_TEMP/tcm-native-sdk"
+      - name: Compile the threaded native proof
+        shell: bash
+        run: |
+          set -eo pipefail
+          source "$RUNNER_TEMP/tcm-native-sdk/emsdk/emsdk_env.sh"
+          # Build missing WebGL-only system-library variants in this test's SDK
+          # cache. This does not modify the app's runtime or shipping archives.
+          export EM_FROZEN_CACHE=
+          export EMCC_CORES=2
+          if ! python3 native/webgl2/build.py --jobs 2 2>&1 | tee "$RUNNER_TEMP/native-webgl2-build.log"; then
+            python3 -c 'import os; from pathlib import Path; message = (Path(os.environ["RUNNER_TEMP"]) / "native-webgl2-build.log").read_text(errors="replace")[-8000:]; print("::error title=Native WebGL2 compilation failed::" + message.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A"))'
+            exit 1
+          fi
+          python3 -m py_compile native/webgl2/build.py native/webgl2/serve.py
+      - name: Verify actual desktop-GL pixels with WebGPU disabled
+        working-directory: frontend
+        run: pnpm test:native-webgl2
+      - name: Retain build identity and native test evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: native-webgl2-proof
+          path: |
+            .cache/native-webgl2/wwwroot/build-info.json
+            frontend/native-test-results/
+          if-no-files-found: ignore
+          retention-days: 7

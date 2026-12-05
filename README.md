@@ -23,7 +23,7 @@ Minecraft runs through a [custom IKVM build](https://github.com/r58Playz/ikvm/tr
 | 1.6–1.12.2, Vanilla | New LWJGL2→3 compatibility assembly and download path. **Experimental; gameplay unverified.** |
 | 1.0–1.5.2, Vanilla | Also includes a headless legacy entry point and Java 25 applet compatibility transforms. **Experimental; gameplay unverified.** |
 
-**Playable 1.0 is not yet established.** Selecting/downloading a version and passing launcher/bytecode tests are not proof that the game runs. The full .NET/IKVM build and legacy gameplay could not be tested here: the runtime toolchain is absent and required GitHub release-asset downloads are blocked. See [the legacy runtime notes and remaining validation](docs/legacy-runtime.md).
+**Playable 1.0 is not yet established.** Selecting/downloading a version and passing launcher/bytecode tests are not proof that the game runs. The full .NET/IKVM build and legacy gameplay could not be tested here: the complete runtime toolchain/artifacts are unavailable and required GitHub release-asset downloads are blocked. A standalone native graphics test does not supply that game runtime. See [the legacy runtime notes and remaining validation](docs/legacy-runtime.md).
 
 Fabric selection is available from 1.13 onward; older versions use Vanilla. Newer catalogue entries are not automatically gameplay-tested versions.
 
@@ -49,7 +49,7 @@ The dev server listens on port **5021**. `VITE_HTTP=1` is useful behind an HTTPS
 
 The preview shows the launcher; **Play needs the built `_framework` and Java image**. If they are missing, it displays a build-runtime error instead of breaking the whole interface.
 
-Gameplay requires desktop Chromium with WebGPU, OPFS, `SharedArrayBuffer`, and cross-origin isolation. Serve these headers (also supplied in `frontend/public/_headers`):
+Gameplay requires a browser that can **return a usable WebGPU adapter**, OPFS, `SharedArrayBuffer`, and cross-origin isolation. Chromium is the primary target; the presence of `navigator.gpu` alone is not enough. Serve these headers (also supplied in `frontend/public/_headers`):
 
 ```text
 Cross-Origin-Opener-Policy: same-origin
@@ -61,6 +61,18 @@ Cross-Origin-Embedder-Policy: require-corp
 On GitHub Pages, the game window registers `coi-serviceworker.js` and reloads once to enable isolation without custom server headers. The worker only adds response headers; it does not cache game files or provide offline installation. Asset URLs and the runtime image work beneath a repository subpath such as `/tcmcraft/`.
 
 The development Wisp proxy allows private/loopback destinations and **must not be exposed as an unrestricted public proxy**.
+
+### Graphics startup failures
+
+The launcher checks `navigator.gpu.requestAdapter({ powerPreference: "high-performance" })`, matching wink’s adapter request, before enabling Play. The game popup checks again **before** loading the .NET/IKVM runtime or downloading game files. Missing APIs, null adapters, rejected requests and a 10-second timeout have distinct messages; **Check graphics again** (or **Try again** in the popup) performs a new probe. The launcher does not demand cross-origin isolation before opening the popup: Pages enables that in the game window.
+
+A successful probe does not allocate a GPU device or prove Minecraft can render. The native renderer still has to acquire its own device with the required features and limits. If it later reports `wink: no WebGPU adapter`, a device-request failure, or `No supported graphics backend was found.`, the game window reports a graphics error even when Minecraft catches the exception and Java returns normally. Optional Vulkan warnings, loaded exception-class names and offline-profile HTTP 401s are not treated as that failure.
+
+**There is no WebGL fallback.** “OpenGL” here is Mesa/wink **over WebGPU**, including for legacy Minecraft. Try an up-to-date WebGPU-capable browser with graphics acceleration enabled; whether an adapter is exposed also depends on the device, driver and browser policy. Changing Minecraft versions, signing in to Microsoft, adjusting the Java heap, or upgrading IKVM cannot supply an unavailable WebGPU adapter. This check improves startup/error handling; it does not add support for a previously unsupported GPU.
+
+### Native WebGL2 development proof
+
+An isolated, source-built [native WebGL2 proof](docs/webgl2-native.md) now exercises desktop OpenGL fixed-function drawing, desktop GLSL 1.20 conversion, VBO upload and native pixel readback, including a pthread/OffscreenCanvas path without WebGPU. It uses pinned MIT-licensed gl4es and real software rasterization, not a mock context. **It is not linked into the game, does not enable a launcher fallback, and does not establish OpenGL 4.6, Minecraft 26.2, Sodium compatibility, or device performance.** The existing IKVM/Fabric/WebGPU runtime and Pages build are unchanged.
 
 ## GitHub Pages deployment
 
@@ -104,7 +116,7 @@ cd ..
 python3 build-lwjgl-compat.py test  # JDK-only bridge bytecode regression checks
 ```
 
-Browser tests use deterministic metadata and a stub at the .NET boundary; they do **not** run Minecraft. Bridge tests verify preservation of WASM methods/native signatures, visibility, static initializers and isolation of conflicting helpers; they do **not** validate native WASM graphics/audio. The `Launcher tests` workflow runs these checks without game files or a Microsoft account.
+Browser tests use deterministic metadata, mocked WebGPU adapter outcomes, and a stub at the .NET boundary; they do **not** run Minecraft or validate GPU rendering. Bridge tests verify preservation of WASM methods/native signatures, visibility, static initializers and isolation of conflicting helpers; they do **not** validate native WASM graphics/audio. The `Launcher tests` workflow runs these checks without game files or a Microsoft account.
 
 ## Upstream gameplay examples
 

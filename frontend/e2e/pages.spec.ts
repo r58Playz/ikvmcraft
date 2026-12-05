@@ -3,6 +3,7 @@ import { createServer, type Server } from "node:http";
 import { readFile } from "node:fs/promises";
 import { extname, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+import { mockWebGpu } from "./support";
 
 // Exercise the actual production bundle at a GitHub Pages repository path,
 // without COOP/COEP server headers. This fixture intentionally serves only the
@@ -29,6 +30,7 @@ test.beforeAll(async () => {
 test.afterAll(async () => { await new Promise<void>((done, reject) => server.close(error => error ? reject(error) : done())); });
 
 test("Pages project builds isolate a game popup automatically and keep repository-relative asset paths", async ({ page, context }) => {
+	await mockWebGpu(context);
 	const errors: string[] = [];
 	page.on("pageerror", error => errors.push(error.message));
 	context.on("page", popup => popup.on("pageerror", error => errors.push(error.message)));

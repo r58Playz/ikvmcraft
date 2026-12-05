@@ -16,3 +16,4 @@ __pycache__/
 /.cache/
 /frontend/test-results/
 /frontend/playwright-report/
+/frontend/native-test-results/
