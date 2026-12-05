@@ -1,13 +1,14 @@
 import type { MinecraftAuthInfo } from "./dotnet";
 import { createOfflineProfile, offlineNameError, type LauncherSettings } from "./profile";
 import { isFabricSupportedFor, isSupportedMinecraftRelease, normalizeMinecraftVersion } from "./versions";
+import { graphicsPreference } from "./graphics";
 
 const sessionPrefix = "tcmcraft-game-auth:";
 const sessionLifetime = 5 * 60 * 1000;
 const uuidPattern = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
 
 export interface LaunchHandoff {
-	settings: Pick<LauncherSettings, "version" | "loader" | "fabric" | "accountMode"> & { offlineName?: string };
+	settings: Pick<LauncherSettings, "version" | "loader" | "fabric" | "accountMode" | "graphics"> & { offlineName?: string };
 	session?: string;
 }
 
@@ -18,7 +19,7 @@ export function gameWindowUrl(href: string, settings: LauncherSettings, session?
 	url.search = source.search; // Keep Wisp and runtime configuration overrides.
 	const parameters = new URLSearchParams({
 		tcmcraft: "launch", version: normalizeMinecraftVersion(settings.version), loader: settings.loader,
-		fabric: settings.fabric, mode: settings.accountMode,
+		fabric: settings.fabric, mode: settings.accountMode, graphics: graphicsPreference(settings.graphics),
 	});
 	if (settings.accountMode === "offline") {
 		const error = offlineNameError(settings.offlineName);
@@ -45,6 +46,7 @@ export function readLaunchHandoff(hash: string): LaunchHandoff | null {
 		|| (accountMode !== "offline" && accountMode !== "microsoft")) return null;
 	const settings: LaunchHandoff["settings"] = {
 		version, loader: isFabricSupportedFor(version) ? loader : "vanilla", fabric, accountMode,
+		graphics: graphicsPreference(parameters.get("graphics")),
 	};
 	if (accountMode === "offline") {
 		const name = parameters.get("name") ?? "";

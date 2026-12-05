@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { GraphicsCompatibilityError, graphicsFailureFromLog, requireWebGpuAdapter, type WebGpuAccess } from "../src/graphics";
+import { GraphicsCompatibilityError, graphicsFailureFromLog, requireWebGpuAdapter, requireGraphicsBackend, requireWebGl2, type WebGpuAccess } from "../src/graphics";
 
 afterEach(() => {
 	vi.useRealTimers();
@@ -105,10 +105,50 @@ describe("caught native graphics failures", () => {
 		expect(graphicsFailureFromLog(message)).toBeUndefined();
 	});
 
-	it("explains the shared WebGPU requirement without promising a WebGL or legacy workaround", () => {
+	it("offers the genuine experimental alternative without blaming IKVM or batteries", () => {
 		const message = new GraphicsCompatibilityError("adapter-unavailable").message;
-		expect(message).toContain("There is no WebGL fallback");
-		expect(message).toContain("older Minecraft versions");
-		expect(message).not.toMatch(/sign.in|IKVM|battery/i);
+		expect(message).toContain("WebGL2 (experimental)");
+		expect(message).not.toMatch(/sign.in|IKVM|battery|There is no WebGL fallback/i);
+	});
+});
+
+
+describe("native graphics backend selection", () => {
+	it("forced WebGL2 never even reads navigator.gpu", async () => {
+		const readGpu = vi.fn(() => { throw new Error("WebGPU is forbidden"); });
+		vi.stubGlobal("navigator", Object.defineProperty({}, "gpu", { get: readGpu }));
+		const webgl2 = vi.fn();
+		await expect(requireGraphicsBackend("webgl2", { webgl2 })).resolves.toBe("webgl2");
+		expect(webgl2).toHaveBeenCalledOnce();
+		expect(readGpu).not.toHaveBeenCalled();
+	});
+	it("auto keeps the existing WebGPU path when a usable adapter exists", async () => {
+		const webgpu = vi.fn().mockResolvedValue(undefined), webgl2 = vi.fn();
+		await expect(requireGraphicsBackend("auto", { webgpu, webgl2 })).resolves.toBe("webgpu");
+		expect(webgl2).not.toHaveBeenCalled();
+	});
+	it.each(["api-unavailable", "adapter-unavailable", "adapter-error", "adapter-timeout"] as const)("auto falls back before runtime initialization after %s", async code => {
+		const webgpu = vi.fn().mockRejectedValue(new GraphicsCompatibilityError(code)), webgl2 = vi.fn();
+		await expect(requireGraphicsBackend("auto", { webgpu, webgl2 })).resolves.toBe("webgl2");
+		expect(webgl2).toHaveBeenCalledOnce();
+	});
+	it("forced WebGPU does not silently change backends", async () => {
+		const webgpu = vi.fn().mockRejectedValue(new GraphicsCompatibilityError("adapter-unavailable")), webgl2 = vi.fn();
+		await expect(requireGraphicsBackend("webgpu", { webgpu, webgl2 })).rejects.toMatchObject({ code: "adapter-unavailable" });
+		expect(webgl2).not.toHaveBeenCalled();
+	});
+	it("requires a real WebGL2 context and releases its probe", () => {
+		const loseContext = vi.fn();
+		const getContext = vi.fn(() => ({ isContextLost: () => false, getExtension: () => ({ loseContext }) }));
+		requireWebGl2(() => ({ getContext }) as unknown as HTMLCanvasElement);
+		expect(getContext).toHaveBeenCalledExactlyOnceWith("webgl2", { alpha: false, antialias: false });
+		expect(loseContext).toHaveBeenCalledOnce();
+	});
+	it.each([null, { isContextLost: () => true, getExtension: () => null }])("rejects an unavailable/lost WebGL2 context", context => {
+		expect(() => requireWebGl2(() => ({ getContext: () => context }) as unknown as HTMLCanvasElement)).toThrow(new GraphicsCompatibilityError("webgl2-unavailable"));
+	});
+	it("classifies native WebGL2 context loss and initialization failure", () => {
+		expect(graphicsFailureFromLog("[webgl2] Failed to create a WebGL2 context")?.code).toBe("webgl2-unavailable");
+		expect(graphicsFailureFromLog("[webgl2] Graphics context lost")?.code).toBe("webgl2-context-lost");
 	});
 });

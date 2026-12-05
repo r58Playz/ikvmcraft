@@ -48,6 +48,7 @@ internal sealed class MinecraftLaunchPlan
 
 internal static class MinecraftLauncher
 {
+	internal static java.lang.ClassLoader ActiveClassLoader { get; private set; }
 	private static readonly Regex LaunchVariablePattern = new("\\$\\{(?<name>[a-zA-Z0-9_]+)\\}", RegexOptions.Compiled);
 
 	public static MinecraftLaunchPlan BuildLaunchPlan(MinecraftLaunchOptions options, IkvmcMatchResult? bundleMatch = null)
@@ -208,6 +209,7 @@ internal static class MinecraftLauncher
 		}
 
 		var loader = new IkvmClassLoader(plan.ClassPathJars, bundleMatch.ActiveDlls, transformers);
+		ActiveClassLoader = loader;
 
 		java.lang.Thread.currentThread().setContextClassLoader(loader);
 

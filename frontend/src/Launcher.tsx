@@ -8,7 +8,7 @@ import {
 	isFabricSupportedFor, launchVersionId, type MinecraftVersionInfo,
 } from "./versions";
 import { createOfflineProfile, offlineNameError, type LauncherSettings } from "./profile";
-import { requireWebGpuAdapter } from "./graphics";
+import { requireGraphicsBackend, type GraphicsBackend } from "./graphics";
 import { OpfsExplorer } from "./fs";
 import { Brand, MicrosoftMark } from "./ui/Brand";
 import { Button, Icon } from "./ui/Button";
@@ -45,7 +45,7 @@ type AuthState =
 	| { type: "error"; error: string };
 type Page = "play" | "versions";
 type VersionFilter = "all" | "modern" | "legacy" | "installed";
-type GraphicsState = { status: "checking" } | { status: "available" } | { status: "unavailable"; message: string };
+type GraphicsState = { status: "checking" } | { status: "available"; backend: GraphicsBackend } | { status: "unavailable"; message: string };
 
 export function Launcher(this: FC<
 	{ settings: Stateful<LauncherSettings>; play: (info: MinecraftAuthInfo) => void },
@@ -76,15 +76,17 @@ export function Launcher(this: FC<
 	this.graphics = { status: "checking" } as GraphicsState;
 	let authAttempt = 0;
 	let refreshing = false;
+	let graphicsCheck = 0;
 
 	const describeError = (error: unknown) => error instanceof Error ? error.message : String(error);
 	const checkGraphics = async () => {
+		const attempt = ++graphicsCheck;
 		this.graphics = { status: "checking" };
 		try {
-			await requireWebGpuAdapter();
-			this.graphics = { status: "available" };
+			const backend = await requireGraphicsBackend(settings.graphics);
+			if (attempt === graphicsCheck) this.graphics = { status: "available", backend };
 		} catch (error) {
-			this.graphics = { status: "unavailable", message: describeError(error) };
+			if (attempt === graphicsCheck) this.graphics = { status: "unavailable", message: describeError(error) };
 		}
 	};
 	const readStorage = async () => {
@@ -172,6 +174,7 @@ export function Launcher(this: FC<
 
 	this.cx.mount = () => {
 		void checkGraphics();
+		use(settings.graphics).listen(() => void checkGraphics());
 		void readStorage();
 		void refreshVersions();
 		void resumeSession();
@@ -233,9 +236,9 @@ export function Launcher(this: FC<
 		<main class="main-content">
 			<header class="topbar"><div class="breadcrumb">Launcher <span>/</span> <strong>{use(this.page).map(p => p === "play" ? "Let’s play" : "Version library")}</strong></div><div class="topbar-end"><span class="browser-label"><span class="status-dot" />Web edition</span><button type="button" class="account-chip" on:click={() => { this.accountOpen = true; }}><Icon icon={iconPerson} /><span>{playerName}</span><Icon class="chip-arrow" icon={iconArrow} /></button></div></header>
 			<div class="content-wrap">
-				{use(this.graphics).map(graphics => graphics.status === "available" ? null
+				{use(this.graphics).map(graphics => graphics.status === "available" ? graphics.backend === "webgl2" ? <div class="compat-notice graphics-notice" role="status"><Icon icon={iconInfo} /><span>WebGL2 selected · Native desktop-OpenGL compatibility is experimental. Rendering mods and Minecraft versions may need additional compatibility work.</span></div> : null
 					: graphics.status === "checking"
-						? <div class="compat-notice graphics-notice" role="status"><Icon icon={iconInfo} /><span>Checking WebGPU graphics…</span></div>
+						? <div class="compat-notice graphics-notice" role="status"><Icon icon={iconInfo} /><span>Checking graphics…</span></div>
 						: <div class="compat-notice graphics-notice" role="alert"><Icon icon={iconWarning} /><div><p>{graphics.message}</p><Button on:click={() => void checkGraphics()}>Check graphics again</Button></div></div>)}
 				{use(this.page).map(page => page === "play" ? <div class="play-page">
 					<div class="page-heading"><div><p class="eyebrow">A LITTLE ESCAPE, A BIG ADVENTURE</p><h1>Make yourself at home.</h1><p>Pick a version. Find your people. Build something that’s yours.</p></div><span class="edition-label"><span class="status-dot" />JAVA EDITION</span></div>
@@ -253,6 +256,7 @@ export function Launcher(this: FC<
 								<Button type="primary" class="launch-button" icon="left" disabled={canPlay.not()} on:click={launch}><Icon icon={iconPlay} />{use(settings.accountMode).map(mode => mode === "offline" ? "Play offline" : "Let’s play")}</Button>
 							</div>
 						</div>
+						<div class="graphics-setting"><Select label="Graphics renderer" value={use(settings.graphics)} options={[{ value: "auto", label: "Automatic · prefer WebGPU" }, { value: "webgpu", label: "WebGPU · fast" }, { value: "webgl2", label: "WebGL2 · experimental, no WebGPU" }]} /><span class="field-hint">WebGL2 keeps IKVM and Minecraft’s renderer. Advanced OpenGL features and rendering mods are not universally supported.</span></div>
 						{use(settings.loader).map(loader => loader === "fabric" ? <div class="fabric-setting"><Icon icon={iconExtension} /><span>Fabric Loader</span><Select label="Fabric Loader version" value={use(settings.fabric)} options={use(this.fabricVersions, settings.fabric).map(([versions, selected]) => [...new Set([selected, ...versions])].map(v => ({ value: v, label: v })))} /><span class="field-hint">Add your mods in Files & mods.</span></div> : null)}
 						<div class="launch-panel-bottom"><span>{installed.map(ready => <Icon icon={ready ? iconCheck : iconDownload} />)}{installed.map(ready => ready ? "Installed in this browser" : "Game files download on first launch")}</span><button type="button" on:click={() => { this.accountOpen = true; }}><Icon icon={iconPerson} />Playing as <strong>{playerName}</strong><Icon icon={iconArrow} /></button></div>
 						{legacy.map(isLegacy => isLegacy ? <div class="legacy-note"><Icon icon={iconWarning} /><p>Legacy releases are experimental. The 1.0–1.12.2 download and runtime paths are implemented, but gameplay has not been validated. Back up your worlds before changing versions.</p></div> : null)}
@@ -280,7 +284,7 @@ export function Launcher(this: FC<
 			</div>
 		</main>
 		<Dialog name="Your player profile" open={use(this.accountOpen)}>{accountContent()}</Dialog>
-		<Dialog name="About TCMCraft" open={use(this.aboutOpen)}><div class="about-content"><Brand /><p>A fresh home for Minecraft in your browser. TCMCraft is a fork of <a href="https://github.com/r58Playz/ikvmcraft" target="_blank" rel="noopener noreferrer">r58Playz/ikvmcraft</a>, powered by a custom .NET WebAssembly runtime, IKVM, and OpenGL on WebGPU.</p><p>Modern releases support Vanilla and Fabric. The new 1.0–1.12.2 LWJGL2 bridge has not been gameplay-validated. Offline profiles are local, unauthenticated identities, not Microsoft accounts.</p><p>Game downloads need internet. Save files live in this browser’s storage; clearing site data deletes them. Export backups through Files & mods. Do not open a newer world in an older version.</p><h3>License & attribution</h3><p>r58Playz/ikvmcraft<br />Copyright (C) 2026 Toshit Chawda</p><p>This program is free software under the <a href="https://www.gnu.org/licenses/agpl-3.0.en.html" target="_blank" rel="noopener noreferrer">GNU Affero General Public License, version 3 or later</a>. It comes WITHOUT ANY WARRANTY, including merchantability or fitness for a particular purpose. See the <a href="https://github.com/the-creative-master/tcmcraft/blob/master/LICENSE" target="_blank" rel="noopener noreferrer">full license</a> and <a href="https://github.com/the-creative-master/tcmcraft" target="_blank" rel="noopener noreferrer">source code</a>. Minecraft belongs to Mojang/Microsoft. LWJGLX is used under the LWJGL BSD license. <a href="./third-party-notices.txt" target="_blank" rel="noopener noreferrer">Third-party notices</a>.</p></div></Dialog>
+		<Dialog name="About TCMCraft" open={use(this.aboutOpen)}><div class="about-content"><Brand /><p>A fresh home for Minecraft in your browser. TCMCraft is a fork of <a href="https://github.com/r58Playz/ikvmcraft" target="_blank" rel="noopener noreferrer">r58Playz/ikvmcraft</a>, powered by a custom .NET WebAssembly runtime, IKVM, and native OpenGL compatibility over WebGPU or experimental WebGL2.</p><p>Modern releases support Vanilla and Fabric. The new 1.0–1.12.2 LWJGL2 bridge has not been gameplay-validated. Offline profiles are local, unauthenticated identities, not Microsoft accounts.</p><p>Game downloads need internet. Save files live in this browser’s storage; clearing site data deletes them. Export backups through Files & mods. Do not open a newer world in an older version.</p><h3>License & attribution</h3><p>r58Playz/ikvmcraft<br />Copyright (C) 2026 Toshit Chawda</p><p>This program is free software under the <a href="https://www.gnu.org/licenses/agpl-3.0.en.html" target="_blank" rel="noopener noreferrer">GNU Affero General Public License, version 3 or later</a>. It comes WITHOUT ANY WARRANTY, including merchantability or fitness for a particular purpose. See the <a href="https://github.com/the-creative-master/tcmcraft/blob/master/LICENSE" target="_blank" rel="noopener noreferrer">full license</a> and <a href="https://github.com/the-creative-master/tcmcraft" target="_blank" rel="noopener noreferrer">source code</a>. Minecraft belongs to Mojang/Microsoft. LWJGLX is used under the LWJGL BSD license. <a href="./third-party-notices.txt" target="_blank" rel="noopener noreferrer">Third-party notices</a>.</p></div></Dialog>
 		<OpfsExplorer open={use(this.fsOpen)} />
 	</div>;
 }
@@ -365,6 +369,10 @@ Launcher.style = css`
 	.launch-panel-bottom > span :global(svg) { color: #77b68b; }
 	.launch-panel-bottom button { display: flex; align-items: center; gap: 5px; background: transparent; border: none; color: var(--fg5); padding: 0; font-size: 9px; }
 	.launch-panel-bottom strong { font-weight: 500; color: var(--fg3); }
+	.graphics-setting { display: flex; align-items: center; gap: 18px; padding: 0 0 20px; }
+	.graphics-setting :global(.component-select) { flex: 0 0 240px; }
+	.graphics-setting :global(select) { font-size: 11px; border-radius: 6px; }
+	.graphics-setting .field-hint { margin: 16px 0 0; line-height: 1.8; }
 	.fabric-setting { display: flex; align-items: center; gap: 12px; padding: 0 0 18px; color: var(--fg4); font-size: 10px; }
 	.fabric-setting :global(.component-select) { width: 140px; }
 	.fabric-setting :global(.select-label) { position: absolute; clip-path: inset(50%); height: 1px; width: 1px; overflow: hidden; }
@@ -520,6 +528,8 @@ Launcher.style = css`
 		.launch-action { grid-column: 1 / -1; flex-direction: column-reverse; gap: 8px; }
 		.launch-action :global(.launch-button) { height: 47px; font-size: 13px; }
 		.launch-panel-bottom { align-items: flex-start; flex-direction: column; gap: 12px; }
+		.graphics-setting { flex-direction: column; align-items: stretch; gap: 0; }
+		.graphics-setting :global(.component-select) { flex-basis: auto; }
 		.fabric-setting { flex-wrap: wrap; }
 		.feature-grid { grid-template-columns: 1fr; gap: 12px; }
 		.feature-card { position: relative; padding: 20px 18px 19px 71px; }

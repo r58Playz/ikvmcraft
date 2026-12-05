@@ -3,6 +3,7 @@ IKVM_RELEASE=c830250f-24ea-4ad5-a94b-54434fa94856
 DOTNETFLAGS=--nodereuse:false -v n
 AOT?=true
 OPT?=false
+GRAPHICS_TESTS?=
 
 statics:
 	mkdir statics
@@ -11,8 +12,6 @@ statics:
 	wget https://github.com/r58Playz/FNA-WASM-Build/releases/download/$(STATICS_RELEASE)/SDL3.a -O statics/SDL3.a
 	wget https://github.com/r58Playz/FNA-WASM-Build/releases/download/$(STATICS_RELEASE)/libopenal.a -O statics/libopenal.a
 	wget https://github.com/r58Playz/IKVM-WASM-Build/releases/download/$(IKVM_RELEASE)/ikvm-wasm-bundle.zip -O statics/ikvm.zip
-	wget https://github.com/r58Playz/IKVM-WASM-Build/releases/download/$(IKVM_RELEASE)/libglfw3-mt.a -O statics/libglfw3.a
-	wget https://github.com/r58Playz/IKVM-WASM-Build/releases/download/$(IKVM_RELEASE)/lib_emscripten_glfw3-mt.js -O statics/lib_emscripten_glfw3.js
 	wget https://github.com/r58Playz/IKVM-WASM-Build/releases/download/$(IKVM_RELEASE)/libwink-mt.a -O statics/libwink.a
 	wget https://github.com/r58Playz/IKVM-WASM-Build/releases/download/$(IKVM_RELEASE)/libwink_webgpu-mt.a -O statics/libwink_webgpu.a
 	wget https://github.com/r58Playz/IKVM-WASM-Build/releases/download/$(IKVM_RELEASE)/libwink_tint-mt.a -O statics/libwink_tint.a
@@ -29,13 +28,20 @@ ikvmc-bundles: statics
 	unzip -q -o statics/ikvm.zip -d statics/ikvm
 	python3 build-ikvmc.py all
 
-deps: statics ikvmc-bundles
+.PHONY: graphics-native
+graphics-native: statics
+	bash -ec 'source statics/emsdk/emsdk_env.sh; export EM_FROZEN_CACHE=; export EMCC_CORES=2; python3 native/graphics/build.py --jobs 2 $(GRAPHICS_TESTS)'
 
-build: ikvmc-bundles
+deps: statics ikvmc-bundles graphics-native
+
+build: ikvmc-bundles graphics-native
 	rm -r frontend/public/{_framework,ikvm} loader/bin/Release/net11.0/publish/wwwroot/_framework || true
 #
-	dotnet publish loader/IkvmWasm.csproj -c Release -p:IkvmWasmEnableAot=$(AOT) -p:IkvmWasmEnableWasmOpt=$(OPT) $(DOTNETFLAGS)
+	EM_FROZEN_CACHE= dotnet publish loader/IkvmWasm.csproj -c Release -p:IkvmWasmEnableAot=$(AOT) -p:IkvmWasmEnableWasmOpt=$(OPT) $(DOTNETFLAGS)
 	cp -r loader/bin/Release/net11.0/publish/wwwroot/_framework frontend/public/
+	mkdir -p frontend/public/graphics
+	cp statics/graphics/build-info.json frontend/public/graphics/
+	cp -r statics/graphics/licenses frontend/public/graphics/
 	cp -r statics/ikvm/image frontend/public/
 	# dotnet messed up
 	sed -i 's/this.appendULeb(32768)/this.appendULeb(65535)/' frontend/public/_framework/dotnet.runtime.*.js

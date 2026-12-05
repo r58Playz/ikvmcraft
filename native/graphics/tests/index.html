@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Native WebGL2 compatibility test</title></head>
+<body>
+<h1>Native WebGL2 compatibility test</h1>
+<p>Developer GLFW/native test only. This is not the Minecraft gameplay gate.</p>
+<canvas id="canvas" width="64" height="64" aria-label="Native OpenGL test output"></canvas>
+<pre id="output" role="status">Running native desktop OpenGL draw and readback…</pre>
+<script>
+const variant = new URLSearchParams(location.search).get('variant') === 'worker' ? 'worker' : 'main';
+const state = window.__nativeWebgl2 = { variant, result: null, exitCode: null, errors: [], lines: [], version: '' };
+const output = document.querySelector('#output');
+function print(line) {
+    state.lines.push(line);
+    if (line.startsWith('TCM_WEBGL2_VERSION ')) state.version = line.slice('TCM_WEBGL2_VERSION '.length);
+    if (line.startsWith('TCM_WEBGL2_PASS ')) state.result = JSON.parse(line.slice('TCM_WEBGL2_PASS '.length));
+    output.textContent = state.lines.join('\n');
+}
+var Module = {
+    arguments: new URLSearchParams(location.search).has('core') ? ['--core'] : [],
+    canvas: document.querySelector('#canvas'),
+    print,
+    printErr: line => { state.errors.push(String(line)); console.error(line); },
+    onAbort: reason => { state.errors.push(String(reason)); state.exitCode = 1; },
+    onExit: code => { state.exitCode = code; },
+};
+if (!crossOriginIsolated) {
+    state.errors.push('Cross-origin isolation is required for the threaded native test.');
+    state.exitCode = 1;
+    output.textContent = state.errors.join('\n');
+} else {
+    const script = document.createElement('script');
+    script.src = variant + '.js';
+    script.onerror = () => { state.errors.push('The native test has not been built.'); state.exitCode = 1; };
+    document.body.append(script);
+}
+</script>
+</body>
+</html>

@@ -37,7 +37,7 @@ export function mountGame(): void {
 		const auth = consumeGameAuth(handoff);
 		// Credentials stay out of history; reload never repeats a launch.
 		history.replaceState(history.state, "", location.pathname + location.search);
-		root.replaceWith(<Runner version={handoff.settings.version} loader={handoff.settings.loader} fabric={handoff.settings.fabric} auth={auth} />);
+		root.replaceWith(<Runner version={handoff.settings.version} loader={handoff.settings.loader} fabric={handoff.settings.fabric} graphics={handoff.settings.graphics} auth={auth} />);
 	} catch (error) {
 		history.replaceState(history.state, "", location.pathname + location.search);
 		root.replaceWith(<LaunchFailure message={error instanceof Error ? error.message : "Close this window and launch again."} />);

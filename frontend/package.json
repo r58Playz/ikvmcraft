@@ -9,6 +9,8 @@
     "preview": "vite preview",
     "test": "vitest run",
     "test:e2e": "playwright test",
+    "test:native-graphics": "playwright test --config playwright.graphics.config.ts",
+    "test:runtime-webgl2": "playwright test --config playwright.runtime.config.ts",
     "test:native-webgl2": "playwright test --config playwright.native.config.ts"
   },
   "devDependencies": {

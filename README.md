@@ -4,7 +4,7 @@ A browser home for Minecraft: Java Edition, forked from [r58Playz/ikvmcraft](htt
 
 ![The redesigned TCMCraft launcher](assets/launcher.webp)
 
-Minecraft runs through a [custom IKVM build](https://github.com/r58Playz/ikvm/tree/wasm) and a [custom .NET WebAssembly runtime](https://github.com/r58Playz/dotnet-runtime/tree/wasm-jit-11.0.0). Mesa/Wink supplies OpenGL over WebGPU. Networking uses a [Wisp](https://github.com/MercuryWorkshop/wisp-protocol) server; `?wisp=<url>` selects one.
+Minecraft runs through a [custom IKVM build](https://github.com/r58Playz/ikvm/tree/wasm) and a [custom .NET WebAssembly runtime](https://github.com/r58Playz/dotnet-runtime/tree/wasm-jit-11.0.0). The retained Mesa/wink path supplies OpenGL over WebGPU; a source-built experimental native WebGL2 compatibility path is being integrated alongside it (see the validation status below). Networking uses a [Wisp](https://github.com/MercuryWorkshop/wisp-protocol) server; `?wisp=<url>` selects one.
 
 ## What's changed
 
@@ -49,7 +49,7 @@ The dev server listens on port **5021**. `VITE_HTTP=1` is useful behind an HTTPS
 
 The preview shows the launcher; **Play needs the built `_framework` and Java image**. If they are missing, it displays a build-runtime error instead of breaking the whole interface.
 
-Gameplay requires a browser that can **return a usable WebGPU adapter**, OPFS, `SharedArrayBuffer`, and cross-origin isolation. Chromium is the primary target; the presence of `navigator.gpu` alone is not enough. Serve these headers (also supplied in `frontend/public/_headers`):
+The runtime requires OPFS, `SharedArrayBuffer` and cross-origin isolation. Graphics selection is **Automatic**, **WebGPU (fast)**, or experimental native **WebGL2**. Automatic checks for a usable WebGPU adapter first, then WebGL2; the full Minecraft WebGL2 gate must pass before non-WebGPU gameplay is considered supported. Chromium is the primary target; the presence of `navigator.gpu` alone is not enough. Serve these headers (also supplied in `frontend/public/_headers`):
 
 ```text
 Cross-Origin-Opener-Policy: same-origin
@@ -64,19 +64,19 @@ The development Wisp proxy allows private/loopback destinations and **must not b
 
 ### Graphics startup failures
 
-The launcher checks `navigator.gpu.requestAdapter({ powerPreference: "high-performance" })`, matching wink’s adapter request, before enabling Play. The game popup checks again **before** loading the .NET/IKVM runtime or downloading game files. Missing APIs, null adapters, rejected requests and a 10-second timeout have distinct messages; **Check graphics again** (or **Try again** in the popup) performs a new probe. The launcher does not demand cross-origin isolation before opening the popup: Pages enables that in the game window.
+The launcher checks the selected backend and the game popup checks again **before** loading .NET/IKVM or downloading game files. Automatic prefers a usable `navigator.gpu.requestAdapter({ powerPreference: "high-performance" })` result, then tests WebGL2. Choosing **WebGL2 (experimental)** bypasses WebGPU entirely, including the adapter probe. Missing/rejected/timed-out adapters and unavailable/lost WebGL2 contexts have distinct errors; **Check graphics again** or **Try again** performs a fresh check.
 
-A successful probe does not allocate a GPU device or prove Minecraft can render. The native renderer still has to acquire its own device with the required features and limits. If it later reports `wink: no WebGPU adapter`, a device-request failure, or `No supported graphics backend was found.`, the game window reports a graphics error even when Minecraft catches the exception and Java returns normally. Optional Vulkan warnings, loaded exception-class names and offline-profile HTTP 401s are not treated as that failure.
+A successful probe does not prove Minecraft renders. Native device/context/shader failures are reported even if Minecraft catches the exception and Java returns normally. The initialized runtime does not silently change backends after a native failure. Optional Vulkan warnings, loaded exception-class names and offline-profile HTTP 401s are not treated as that failure. Signing in, changing the heap or upgrading IKVM cannot supply a missing graphics API.
 
-**There is no WebGL fallback.** “OpenGL” here is Mesa/wink **over WebGPU**, including for legacy Minecraft. Try an up-to-date WebGPU-capable browser with graphics acceleration enabled; whether an adapter is exposed also depends on the device, driver and browser policy. Changing Minecraft versions, signing in to Microsoft, adjusting the Java heap, or upgrading IKVM cannot supply an unavailable WebGPU adapter. This check improves startup/error handling; it does not add support for a previously unsupported GPU.
+### Native WebGL2 integration and validation
 
-### Native WebGL2 development proof
+The new `native/graphics/` build replaces the graphics seam used by GLFW/LWJGL with runtime-selected wink or native desktop-GL-to-WebGL2 dispatch. It uses pinned Krypton/NG-GL4ES, glslang and SPIRV-Cross, preserving Minecraft's Java renderer, IKVM and Fabric. It does not add TeaVM, JSPI, MobileGlues or a WasmGC runtime.
 
-An isolated, source-built [native WebGL2 proof](docs/webgl2-native.md) now exercises desktop OpenGL fixed-function drawing, desktop GLSL 1.20 conversion, VBO upload and native pixel readback, including a pthread/OffscreenCanvas path without WebGPU. It uses pinned MIT-licensed gl4es and real software rasterization, not a mock context. **It is not linked into the game, does not enable a launcher fallback, and does not establish OpenGL 4.6, Minecraft 26.2, Sodium compatibility, or device performance.** The existing IKVM/Fabric/WebGPU runtime and Pages build are unchanged.
+**This branch is not yet a verified playable fallback.** Actual GLFW main-thread/pthread tests have drawn/read fixed-function and desktop GLSL 3.30 pixels without WebGPU, but that is not Minecraft gameplay. The complete Pages build now includes a real Minecraft 26.2 startup/title-render test with WebGPU forbidden in both document and workers. It must pass; no launcher-only or standalone native result substitutes for it. The [native graphics notes](docs/webgl2-native.md) distinguish each test level, reproduction commands and remaining gameplay gates. No unrestricted OpenGL 4.6, Sodium or device-FPS claim is made.
 
 ## GitHub Pages deployment
 
-The deployment workflow is [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml). It tests the launcher and popup, builds the **full** .NET/IKVM game distribution, checks that `_framework` and the Java image exist, and publishes an official Pages artifact. It refuses to publish a launcher-only or oversized distribution. It does not need Cloudflare credentials.
+The deployment workflow is [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml). It tests the launcher and popup, builds the **full** .NET/IKVM game distribution, builds/tests the actual GLFW/WebGL2 layer, runs the real Minecraft WebGL2 startup gate, checks that `_framework` and the Java image exist, and publishes an official Pages artifact. It refuses to publish a launcher-only or oversized distribution. It does not need Cloudflare credentials.
 
 One-time repository setup:
 
@@ -85,13 +85,13 @@ One-time repository setup:
 3. Merge the PR into `master`. Pushes to `master` deploy automatically. To retry, open **Actions → Deploy GitHub Pages → Run workflow**, select `master`, and run it. A Pages environment approval may be required if the repository has deployment protection rules.
 4. Wait for **Build and test complete site** and **Publish site** to turn green. The deployment summary/environment contains the live URL. A successful frontend test or uploaded artifact alone is not a successful deployment.
 
-The old **Build** manual workflow delegates to `deploy.yml`; it can be dispatched with a selected branch when introducing the new workflow in a PR. The Pages environment must allow that branch to deploy. A GitHub connection without Actions/Pages administration permissions cannot enable those settings on your behalf.
+The old **Build** manual workflow delegates to `deploy.yml`; it can be dispatched with a selected branch when introducing the new workflow in a PR. Branch dispatches build/test only; publication is restricted to `master`. A GitHub connection without Actions/Pages administration permissions cannot enable those settings on your behalf.
 
 A successful deployment does not establish legacy gameplay compatibility; the validation matrix below remains necessary.
 
 ## Full runtime build
 
-On Linux, install **.NET 11**, a **JDK 17+** with both `javac` and `java`, pnpm/Node 24+, and, if needed, Mono. Network access is required to GitHub release assets, Maven, and the Minecraft/Prism asset hosts.
+On Linux, install **.NET 11**, a **JDK 17+** with both `javac` and `java`, pnpm/Node 24+, CMake, Ninja/Make and, if needed, Mono. Network access is required to GitHub release assets, Maven, and the Minecraft/Prism asset hosts.
 
 ```sh
 (cd loader && dotnet workload restore)
@@ -112,11 +112,13 @@ pnpm test                          # profiles, versions, metadata, integrity, OP
 pnpm build                         # TypeScript + production bundle; needed by Pages test
 pnpm exec playwright install chromium
 pnpm test:e2e                      # desktop/mobile, popup and static-host isolation
+pnpm test:native-graphics          # actual GLFW/desktop GL, after native --tests build
+pnpm test:runtime-webgl2           # real Minecraft 26.2, requires full make build
 cd ..
 python3 build-lwjgl-compat.py test  # JDK-only bridge bytecode regression checks
 ```
 
-Browser tests use deterministic metadata, mocked WebGPU adapter outcomes, and a stub at the .NET boundary; they do **not** run Minecraft or validate GPU rendering. Bridge tests verify preservation of WASM methods/native signatures, visibility, static initializers and isolation of conflicting helpers; they do **not** validate native WASM graphics/audio. The `Launcher tests` workflow runs these checks without game files or a Microsoft account.
+The lightweight `test:e2e` browser tests use deterministic metadata, mocked WebGPU adapter outcomes, and a stub at the .NET boundary; they do **not** run Minecraft or validate GPU rendering. `test:runtime-webgl2` is a separate slow real-client/runtime test, not a stub. Bridge tests verify preservation of WASM methods/native signatures, visibility, static initializers and isolation of conflicting helpers; they do **not** validate native WASM graphics/audio. The `Launcher tests` workflow runs these checks without game files or a Microsoft account.
 
 ## Upstream gameplay examples
 

@@ -74,17 +74,57 @@ jobs:
           dotnet-version: 11.0.x
 
       - name: Install Mono
-        run: sudo apt-get update && sudo apt-get install -y mono-devel
+        run: sudo apt-get update && sudo apt-get install -y mono-devel cmake ninja-build
 
       - name: Restore WebAssembly workload
         run: dotnet workload restore
         working-directory: loader
 
+      - name: Restore pinned runtime dependencies
+        id: runtime-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            statics/
+            .cache/graphics/
+          key: runtime-deps-${{ runner.os }}-${{ hashFiles('Makefile') }}-${{ hashFiles('build-ikvmc.py', 'build-lwjgl-compat.py', 'build-tools/*.java', 'ikvmc*.json', 'native/graphics/**') }}
+          restore-keys: runtime-deps-${{ runner.os }}-${{ hashFiles('Makefile') }}-
+
+      - name: Prepare native and Java dependencies
+        shell: bash
+        run: |
+          set -o pipefail
+          if ! make deps GRAPHICS_TESTS=--tests 2>&1 | tee "$RUNNER_TEMP/runtime-deps.log"; then
+            python3 build-tools/report-ci-failure.py --title "Runtime dependencies failed" "$RUNNER_TEMP/runtime-deps.log"
+            exit 1
+          fi
+
+      - name: Save prepared runtime dependencies
+        if: steps.runtime-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            statics/
+            .cache/graphics/
+          key: ${{ steps.runtime-cache.outputs.cache-primary-key }}
+
       - name: Build complete WebAssembly game distribution
         run: |
           set -o pipefail
-          if ! make publish AOT=true OPT=false 2>&1 | tee "$RUNNER_TEMP/runtime-build.log"; then
-            python3 -c 'import os; from pathlib import Path; message = (Path(os.environ["RUNNER_TEMP"]) / "runtime-build.log").read_text(errors="replace")[-10000:]; print("::error title=Runtime build failed::" + message.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A"))'
+          if ! make publish AOT=true OPT=false GRAPHICS_TESTS=--tests 2>&1 | tee "$RUNNER_TEMP/runtime-build.log"; then
+            python3 build-tools/report-ci-failure.py --title "Runtime build failed" "$RUNNER_TEMP/runtime-build.log"
+            exit 1
+          fi
+
+      - name: Test actual native GLFW WebGL2 integration
+        run: pnpm --dir frontend test:native-graphics
+
+      - name: Render actual Minecraft without WebGPU
+        shell: bash
+        run: |
+          set -o pipefail
+          if ! pnpm --dir frontend test:runtime-webgl2 2>&1 | tee "$RUNNER_TEMP/minecraft-webgl2.log"; then
+            python3 build-tools/report-ci-failure.py --title "Minecraft WebGL2 failed" frontend/runtime-test-results "$RUNNER_TEMP/minecraft-webgl2.log"
             exit 1
           fi
 
@@ -119,12 +159,15 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: deployment-test-results
-          path: frontend/test-results
+          path: |
+            frontend/test-results
+            frontend/runtime-test-results
+            frontend/graphics-test-results
           if-no-files-found: ignore
           retention-days: 7
 
   deploy:
-    if: github.event_name != 'pull_request'
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
     name: Publish site
     needs: build
     runs-on: ubuntu-latest

@@ -233,3 +233,14 @@ DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
 FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
 OTHER DEALINGS IN THE FONT SOFTWARE.
 
+
+
+Native graphics compatibility dependencies
+-----------------------------------------
+The complete runtime distribution includes a modified, pinned Krypton/NG-GL4ES
+(MIT), glslang, SPIRV-Cross and emscripten-glfw (Apache-2.0). Exact revisions,
+checksums and full upstream licenses/third-party notices ship alongside the
+app at graphics/build-info.json and graphics/licenses/. The repository's
+native/graphics/ contains the build and local compatibility changes. The
+existing Mesa/wink WebGPU backend remains included too. See docs/webgl2-native.md
+in the source repository for architecture, provenance and validation limits.

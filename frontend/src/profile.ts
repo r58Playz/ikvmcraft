@@ -1,8 +1,10 @@
 import type { MinecraftAuthInfo } from "./dotnet";
 import type { LoaderKind } from "./versions";
+import type { GraphicsPreference } from "./graphics";
 
 export interface LauncherSettings {
 	version: string;
+	graphics: GraphicsPreference;
 	fabric: string;
 	loader: LoaderKind;
 	accountMode: "offline" | "microsoft";

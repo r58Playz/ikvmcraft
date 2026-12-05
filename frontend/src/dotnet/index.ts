@@ -7,7 +7,7 @@ import wispClientUrl from "../../node_modules/@mercuryworkshop/wisp-js/dist/wisp
 import { opfsInvalidate } from "../opfs";
 import { fetchResource } from "./resources.js";
 import { subscribeLogs } from "./log";
-import { graphicsFailureFromLog, type GraphicsCompatibilityError } from "../graphics";
+import { graphicsFailureFromLog, type GraphicsBackend, type GraphicsCompatibilityError } from "../graphics";
 
 // Keep the launcher usable without downloading the large runtime (and when a
 // developer is working only on the frontend). Load it only after Play.
@@ -136,7 +136,7 @@ function applyRuntimeOptionOverrides(options: string[]) {
 	}
 }
 
-export async function initDotnet(canvas: HTMLCanvasElement) {
+export async function initDotnet(canvas: HTMLCanvasElement, graphics: GraphicsBackend) {
 	if (!wasm) {
 		try {
 			const runtimeUrl = new URL("./_framework/dotnet.js", location.href).href;
@@ -208,6 +208,7 @@ export async function initDotnet(canvas: HTMLCanvasElement) {
 		// the transport behind Java's sockets (emsdk.12's WasmFS sockets, loader/wasmfs-wisp-transport.js)
 		.withEnvironmentVariable("IKVM_WISP_URL", wispUrl())
 		.withEnvironmentVariable("IKVM_WISP_CLIENT_URL", new URL(wispClientUrl, location.href).href)
+		.withEnvironmentVariable("TCM_GRAPHICS_BACKEND", graphics)
 		.withEnvironmentVariable("WINK_GL_MAIN", winkGlMain ? "1" : "0")
 		.withEnvironmentVariable("GEX_WGSL_CACHE", "0")
 		.withEnvironmentVariable("MONO_SLEEP_ABORT_LIMIT", "20000")

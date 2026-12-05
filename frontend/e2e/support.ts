@@ -46,7 +46,7 @@ const api = { PreInit: async () => {}, WatchMemoryUsage: (_delay, callback) => {
   Run: (...args) => { window.__launchArgs = args; ${run} } };
 export const dotnet = { instance: { config: { resources: {} } },
   withConfig() { return this; }, withModuleConfig() { return this; },
-  withResourceLoader() { return this; }, withEnvironmentVariable() { return this; },
+  withResourceLoader() { return this; }, withEnvironmentVariable(name, value) { (window.__runtimeEnvironment ||= {})[name] = value; return this; },
   withRuntimeOptions() { return this; }, async create() { return { Module,
     getConfig: () => ({ mainAssemblyName: 'test' }), getAssemblyExports: async () => ({ IkvmWasm: api }),
     runMain: async () => {} }; } };
