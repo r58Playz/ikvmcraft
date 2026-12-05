@@ -10,6 +10,13 @@ export async function expectRuntimeLaunchArgs(page: Page, expected: string[]): P
 	finally { await args.dispose(); }
 }
 
+/** Like the argument waiter, survive replacement of the popup's first document. */
+export async function expectRuntimeGraphicsBackend(page: Page, expected: "webgpu" | "webgl2"): Promise<void> {
+	const backend = await page.waitForFunction(() => (window as any).__runtimeEnvironment?.TCM_GRAPHICS_BACKEND);
+	try { expect(await backend.jsonValue()).toBe(expected); }
+	finally { await backend.dispose(); }
+}
+
 type GpuOutcome = "available" | "missing" | "null" | "rejected" | "pending";
 
 /** Never depend on the test machine's headless GPU or driver blocklist. */

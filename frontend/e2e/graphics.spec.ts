@@ -1,5 +1,5 @@
 import { test, expect, type BrowserContext, type Page } from "@playwright/test";
-import { cacheMinecraft, mockWebGpu, runtimeStub } from "./support";
+import { cacheMinecraft, expectRuntimeGraphicsBackend, mockWebGpu, runtimeStub } from "./support";
 
 const gameUrl = "/game.html#tcmcraft=launch&version=26.2&loader=vanilla&mode=offline&name=TabletMiner&graphics=webgpu";
 const errors = new WeakMap<BrowserContext, string[]>();
@@ -147,10 +147,33 @@ test("forced native WebGL2 is handed into the runtime without touching WebGPU", 
 	const created = context.waitForEvent("page");
 	await page.getByRole("button", { name: "Play offline", exact: true }).click();
 	const game = await created;
-	await expect.poll(() => game.evaluate(() => (window as any).__runtimeEnvironment?.TCM_GRAPHICS_BACKEND)).toBe("webgl2");
+	await expectRuntimeGraphicsBackend(game, "webgl2");
 	expect(await game.evaluate(() => (window as any).__gpuReads)).toBe(0);
 	expect(await page.evaluate(() => (window as any).__gpuReads)).toBe(0);
 	await expect(game.getByRole("alert")).toHaveCount(0);
+});
+
+test("native backend assertion survives replacement of the popup's initial document", async ({ page, context }) => {
+	await context.route("**/_framework/dotnet.js*", route => route.fulfill({ contentType: "application/javascript", body: runtimeStub() }));
+	await page.goto("/");
+	await cacheMinecraft(page);
+	const created = context.waitForEvent("page");
+	await page.evaluate(() => { window.open("about:blank", "_blank"); });
+	const game = await created;
+	await game.evaluate(() => {
+		window.opener = null;
+		(window as any).__runtimeEnvironment = {};
+		Object.defineProperty((window as any).__runtimeEnvironment, "TCM_GRAPHICS_BACKEND", { get() {
+			(window as any).__runtimeBackendRead = true;
+			return new Promise(() => {});
+		} });
+	});
+	const assertion = expectRuntimeGraphicsBackend(game, "webgl2");
+	await game.waitForFunction(() => (window as any).__runtimeBackendRead);
+	await Promise.all([
+		assertion,
+		game.goto("/game.html#tcmcraft=launch&version=26.2&loader=vanilla&mode=offline&name=RaceMiner&graphics=webgl2"),
+	]);
 });
 
 test("automatic selection uses WebGL2 when no WebGPU adapter exists", async ({ page, context }) => {

@@ -12,6 +12,7 @@ Object.defineProperty(navigator, 'gpu', { configurable: true, get() {
 
 test(`Minecraft ${version} reaches its real title screen and renders over WebGL2`, async ({ page, context }, info) => {
 	const logs: string[] = [];
+	const startupLogs: string[] = [];
 	const errors: string[] = [];
 	const guardedWorkerScripts = new Set<string>();
 	let guardsReady = 0;
@@ -23,6 +24,7 @@ test(`Minecraft ${version} reaches its real title screen and renders over WebGL2
 	};
 	page.on("console", message => {
 		const line = message.text();
+		if (startupLogs.length < 200) startupLogs.push(line);
 		logs.push(line);
 		if (logs.length > 6000) logs.shift();
 		if (line.includes("[graphics] WebGL2 / native desktop-GL compatibility")) nativeWebGl2 = true;
@@ -124,7 +126,7 @@ test(`Minecraft ${version} reaches its real title screen and renders over WebGL2
 		await info.attach("actual-minecraft-webgl2-pixels", { body: JSON.stringify({ version, ...pixels, guardedWorkerScripts: [...guardedWorkerScripts], guardsReady }, null, 2), contentType: "application/json" });
 		console.info("TCM_MINECRAFT_WEBGL2_PASS", JSON.stringify({ version, ...pixels, guardsReady }));
 	} finally {
-		await info.attach("minecraft-runtime-output", { body: logs.join("\n") + "\n" + errors.join("\n"), contentType: "text/plain" });
+		await info.attach("minecraft-runtime-output", { body: "=== Startup context ===\n" + startupLogs.join("\n") + "\n=== Latest runtime output ===\n" + logs.join("\n") + "\n" + errors.join("\n"), contentType: "text/plain" });
 		if (!page.isClosed()) await info.attach("minecraft-window", { body: await page.screenshot(), contentType: "image/png" });
 	}
 });
