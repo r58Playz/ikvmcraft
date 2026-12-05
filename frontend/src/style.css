@@ -12,52 +12,100 @@ body {
 }
 
 :root {
-	--font-body:
-		"Adwaita Sans", "Inter", -apple-system, system-ui, BlinkMacSystemFont,
-		"Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-	--font-display:
-		"Inter Tight", "Adwaita Sans", "Inter", -apple-system, system-ui,
-		BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+	--font-body: "DM Sans Variable", -apple-system, system-ui, "Segoe UI", sans-serif;
+	--font-display: "Space Grotesk Variable", "DM Sans Variable", system-ui, sans-serif;
 	--font-mono:
 		"Adwaita Mono", "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo,
 		Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
 
 	color-scheme: dark;
 
-	--bg-sub: color-mix(in srgb, #040404 97.5%, var(--accent));
-	--bg: color-mix(in srgb, #0a0a0a 97.5%, var(--accent));
-
-	--surface0: color-mix(in srgb, #0f0f0f 97.5%, var(--accent));
-	--surface1: color-mix(in srgb, #1f1f1f 97.5%, var(--accent));
-	--surface2: color-mix(in srgb, #222222 97.5%, var(--accent));
-	--surface3: color-mix(in srgb, #272727 97.5%, var(--accent));
-	--surface4: color-mix(in srgb, #333333 97.5%, var(--accent));
-	--surface5: color-mix(in srgb, #3a3a3a 97.5%, var(--accent));
-	--surface6: color-mix(in srgb, #3f3f3f 97.5%, var(--accent));
-
-	--fg: #fff;
-	--fg2: color-mix(in srgb, #eaeaea 97.5%, var(--accent));
-	--fg3: color-mix(in srgb, #dedede 97.5%, var(--accent));
-	--fg4: color-mix(in srgb, #cacaca 97.5%, var(--accent));
-	--fg5: color-mix(in srgb, #bebebe 97.5%, var(--accent));
-	--fg6: color-mix(in srgb, #aaaaaa 97.5%, var(--accent));
-
-	--accent: #e51523;
-	--loader-bg: #451922;
-	--error: #f02424;
-	--success: #84f084;
-	--warning: #ecd47a;
-	--info: #b2c2f8;
-
-	/* celeste-wasm green */
-	--accent: #15843c;
+	/* TCMCraft theme: deep charcoal + Minecraft green. */
+	--accent: #a3d99c;
+	--accent-strong: #88bd82;
+	--accent-soft: rgba(151, 212, 152, 0.1);
+	--accent-glow: rgba(151, 212, 152, 0.12);
 	--loader-bg: #153a20;
+
+	--bg: #0b0e0c;
+	--bg-sub: #10140f;
+	--surface0: #131713;
+	--surface1: #181d19;
+	--surface2: #1f251f;
+	--surface3: #283028;
+	--surface4: #354035;
+	--surface5: #445144;
+	--surface6: #5a6b5c;
+
+	--fg: #f2f6f2;
+	--fg2: #dde7dd;
+	--fg3: #c3d2c3;
+	--fg4: #a3b5a3;
+	--fg5: #829482;
+	--fg6: #647564;
+
+	--border: rgba(255, 255, 255, 0.09);
+	--border-strong: rgba(255, 255, 255, 0.16);
+
+	--error: #ff6b6b;
+	--success: #4ade80;
+	--warning: #facc15;
+	--info: #93c5fd;
+
+	--radius: 1rem;
+	--radius-lg: 1.25rem;
+	--shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+	--shadow-sm: 0 4px 14px rgba(0, 0, 0, 0.35);
 
 	font-family: var(--font-body);
 	accent-color: var(--accent);
-	scrollbar-color: var(--accent);
+	scrollbar-color: var(--surface5) transparent;
 }
 
-h1,h2,h3,h4,h5 {
+body {
+	background:
+		radial-gradient(60rem 30rem at 50% -10rem, rgba(47, 191, 79, 0.16), transparent 60%),
+		radial-gradient(40rem 24rem at 90% 110%, rgba(47, 191, 79, 0.07), transparent 60%),
+		var(--bg);
+	color: var(--fg);
+}
+
+h1, h2, h3, h4, h5 {
 	font-family: var(--font-display);
+	letter-spacing: -0.01em;
+}
+
+a {
+	color: var(--accent);
+	text-decoration: none;
+}
+a:hover {
+	text-decoration: underline;
+}
+
+::selection {
+	background: var(--accent-glow);
+}
+
+::-webkit-scrollbar {
+	width: 10px;
+	height: 10px;
+}
+::-webkit-scrollbar-track {
+	background: transparent;
+}
+::-webkit-scrollbar-thumb {
+	background: var(--surface4);
+	border-radius: 999px;
+	border: 2px solid var(--bg);
+}
+::-webkit-scrollbar-thumb:hover {
+	background: var(--surface5);
+}
+
+@media (prefers-reduced-motion: reduce) {
+	* {
+		transition-duration: 0.01ms !important;
+		animation-duration: 0.01ms !important;
+	}
 }

@@ -3,6 +3,7 @@ import basicSsl from "@vitejs/plugin-basic-ssl";
 import { server as wisp, logging as wispLogging } from "@mercuryworkshop/wisp-js/server";
 import type { IncomingMessage } from "node:http";
 import type { Duplex } from "node:stream";
+import { fileURLToPath } from "node:url";
 
 wisp.options.allow_private_ips = true;
 wisp.options.allow_loopback_ips = true;
@@ -61,9 +62,15 @@ const proxy = Object.fromEntries(
 );
 
 export default defineConfig({
-	plugins: [basicSsl(), localWisp()],
+	// Relative assets work on both a custom domain and /<repository>/ Pages.
+	base: "./",
+	// Arena terminates HTTPS at its proxy; local development defaults to HTTPS.
+	plugins: [process.env.VITE_HTTP === "1" ? null : basicSsl(), localWisp()],
 	build: {
 		target: "es2022",
+		rollupOptions: {
+			input: { launcher: fileURLToPath(new URL("./index.html", import.meta.url)), game: fileURLToPath(new URL("./game.html", import.meta.url)) },
+		},
 	},
 	resolve: {
 		alias: {
@@ -80,10 +87,16 @@ export default defineConfig({
 		port: 5021,
 		strictPort: true,
 		host: true,
-		allowedHosts: ["nyatop.internal.hgci.org", "100.64.0.10"]
+		allowedHosts: ["nyatop.internal.hgci.org", "100.64.0.10", ".e2b.app"]
 	},
 	preview: {
 		port: 5021,
 		strictPort: true,
+		host: true,
+		allowedHosts: [".e2b.app"],
+		headers: {
+			"Cross-Origin-Opener-Policy": "same-origin",
+			"Cross-Origin-Embedder-Policy": "require-corp",
+		},
 	}
 });

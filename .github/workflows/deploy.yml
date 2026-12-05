@@ -1,0 +1,132 @@
+name: Deploy GitHub Pages
+
+on:
+  push:
+    branches: [master]
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: github-pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build and test complete site
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+
+      - name: Install frontend dependencies
+        run: pnpm install --frozen-lockfile
+        working-directory: frontend
+
+      - name: Test and build launcher and game window
+        run: pnpm test && pnpm build
+        working-directory: frontend
+
+      - name: Install browser for launcher tests
+        run: pnpm exec playwright install --with-deps chromium
+        working-directory: frontend
+
+      - name: Test launcher and popup flow
+        run: pnpm test:e2e
+        working-directory: frontend
+
+      - name: Set up Java for legacy compatibility bridge
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Test legacy bytecode bridge
+        run: python3 build-lwjgl-compat.py test
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 11.0.x
+
+      - name: Install Mono
+        run: sudo apt-get update && sudo apt-get install -y mono-devel
+
+      - name: Restore WebAssembly workload
+        run: dotnet workload restore
+        working-directory: loader
+
+      - name: Build complete WebAssembly game distribution
+        run: make publish AOT=true OPT=false
+
+      - name: Verify Pages distribution
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          root = Path('frontend/dist')
+          for name in ('index.html', 'game.html', 'coi-serviceworker.js', '_framework/dotnet.js', '_framework/split-resources.json'):
+              path = root / name
+              if not path.is_file() or path.stat().st_size == 0:
+                  raise SystemExit(f'Missing required site asset: {name}')
+          image = root / 'image'
+          if not image.is_dir() or not any(p.is_file() for p in image.rglob('*')):
+              raise SystemExit('Missing Java runtime image; refusing to deploy a launcher-only build.')
+          total = sum(p.stat().st_size for p in root.rglob('*') if p.is_file())
+          if total > 1024 ** 3:
+              raise SystemExit(f'Site exceeds the GitHub Pages 1 GiB limit: {total} bytes')
+          (root / '.nojekyll').touch()
+          print(f'Complete site ready: {total / 1024 ** 2:.1f} MiB')
+          PY
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: frontend/dist
+
+      - name: Upload browser diagnostics on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: deployment-test-results
+          path: frontend/test-results
+          if-no-files-found: ignore
+          retention-days: 7
+
+  deploy:
+    name: Publish site
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Configure Pages
+        uses: actions/configure-pages@v5
+
+      - name: Deploy
+        id: deployment
+        uses: actions/deploy-pages@v4
+
+      - name: Report site URL
+        env:
+          PAGE_URL: ${{ steps.deployment.outputs.page_url }}
+        run: echo "Site deployed to $PAGE_URL" >> "$GITHUB_STEP_SUMMARY"

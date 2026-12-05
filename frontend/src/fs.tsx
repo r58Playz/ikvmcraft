@@ -615,12 +615,17 @@ OpfsExplorer.style = css`
 	.editor textarea {
 		min-height: 16rem;
 		font-family: var(--font-mono);
-		background: var(--bg-sub);
+		background: var(--surface0);
 		color: var(--fg);
-		border: 2px solid var(--surface4);
-		border-radius: 0.5rem;
-		padding: 0.5rem;
+		border: 1px solid var(--border);
+		border-radius: 0.75rem;
+		padding: 0.75rem;
 		resize: vertical;
+	}
+	.editor textarea:focus {
+		border-color: var(--accent);
+		outline: none;
+		box-shadow: 0 0 0 3px var(--accent-soft);
 	}
 	.archive {
 		display: flex;

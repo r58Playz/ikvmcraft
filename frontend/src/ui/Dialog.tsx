@@ -44,53 +44,46 @@ Dialog.style = css`
 	:scope {
 		display: flex;
 		flex-direction: column;
-		gap: 0.8rem;
+		gap: 1rem;
 
-		background: var(--bg-sub);
+		background: var(--surface1);
 		color: var(--fg);
-		border: 1.25px solid var(--surface3);
-		border-radius: 1.5rem;
+		border: 1px solid var(--border-strong);
+		border-radius: var(--radius-lg);
+		box-shadow: var(--shadow);
 
-		width: min(40rem, 100%);
-		min-height: min(50rem, 100%);
-		max-height: min(50rem, 100%);
+		width: min(44rem, calc(100vw - 2rem));
+		max-height: min(52rem, calc(100dvh - 2rem));
+		padding: 1.25rem;
 
 		position: fixed;
 		inset: 0;
 		opacity: 0;
-
-		scale: 0.9;
-		transform: rotate3d(1, 0, 0, -20deg);
-		filter: brightness(1.5);
-
+		scale: 0.96;
+		translate: 0 0.5rem;
 		pointer-events: none;
 		transition:
-			opacity 0.25s,
-			transform 0.175s,
-			filter 0.2s,
-			scale 0.2s,
-			background 0.1s,
-			border-color 0.1s;
-		transition-timing-function: ease;
-		transition-delay: 0.05s, 0.05s, 0.05s, 0.05s;
-		transform-origin: 50% 0%;
-		perspective: 1250px;
+			opacity 0.2s ease,
+			scale 0.2s ease,
+			translate 0.2s ease;
 	}
+
+	:scope:not([open]) { display: none; }
 
 	:scope[open] {
 		opacity: 1;
-		transform: rotate3d(1, 0, 0, 0deg);
-		filter: brightness(1);
-		transition-delay: 0.05s, 0.05s, 0.05s, 0.2s;
+		scale: 1;
+		translate: 0 0;
 		pointer-events: auto;
 	}
 
 	:scope[open]::backdrop {
-		background: rgba(32, 28, 28, 0.35);
+		background: rgba(4, 8, 5, 0.6);
+		backdrop-filter: blur(4px);
 	}
 
 	:scope::backdrop {
-		background: rgba(32, 28, 28, 0);
+		background: rgba(4, 8, 5, 0);
 		transition: background 0.2s;
 	}
 
@@ -98,22 +91,21 @@ Dialog.style = css`
 		display: flex;
 		gap: 0.5rem;
 		align-items: center;
-		border-bottom: 1.8px solid var(--surface2);
-		transition: border-color 0.1s ease;
-		padding-bottom: 0.5rem;
+		border-bottom: 1px solid var(--border);
+		padding-bottom: 0.75rem;
 		user-select: none;
 		-webkit-user-select: none;
 	}
 
 	.header h2 {
 		margin: 0;
+		font-size: 1.1rem;
 	}
 
 	.children {
-		overflow-y: scroll;
+		overflow-y: auto;
 		overflow-x: hidden;
-		scrollbar-width: none;
-		scrollbar-color: transparent transparent;
+		min-height: 0;
 	}
 
 	.expand {

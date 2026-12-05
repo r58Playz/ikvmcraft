@@ -10,3 +10,9 @@
 /jars/*
 !/jars/.gitkeep
 /.jvmdg
+
+# Local tooling / test artifacts
+__pycache__/
+/.cache/
+/frontend/test-results/
+/frontend/playwright-report/

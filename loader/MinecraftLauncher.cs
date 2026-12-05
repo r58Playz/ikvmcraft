@@ -43,6 +43,7 @@ internal sealed class MinecraftLaunchPlan
 	public string AssetIndexId { get; init; } = string.Empty;
 	public string[] ClassPathJars { get; init; } = Array.Empty<string>();
 	public string[] GameArguments { get; init; } = Array.Empty<string>();
+	public bool LegacyLaunch { get; init; }
 }
 
 internal static class MinecraftLauncher
@@ -88,14 +89,17 @@ internal static class MinecraftLauncher
 		using var versionJson = JsonDocument.Parse(File.ReadAllText(versionJsonPath));
 		var root = versionJson.RootElement;
 
-		var versionId = ReadString(root, "id") ?? Path.GetFileNameWithoutExtension(versionJarPath);
+		var versionId = ReadString(root, "id") ?? ReadString(root, "version") ?? Path.GetFileName(Path.GetDirectoryName(versionJarPath));
 		if (string.IsNullOrWhiteSpace(versionId))
 		{
 			throw new InvalidDataException("Version metadata is missing 'id'.");
 		}
 
 		var versionType = ReadString(root, "type") ?? "release";
-		var mainClassName = options.MainClassOverride ?? ReadString(root, "mainClass") ?? "net.minecraft.client.main.Main";
+		var legacyVersion = Regex.Match(versionId, @"^1\.(\d+)(?:\.|$|-)");
+		var legacyLaunch = legacyVersion.Success && int.TryParse(legacyVersion.Groups[1].Value, out var minor) && minor < 6;
+		var mainClassName = options.MainClassOverride ?? ReadString(root, "mainClass")
+			?? (legacyLaunch ? "net.minecraft.client.Minecraft" : "net.minecraft.client.main.Main");
 		var assetIndexId = ReadAssetIndexId(root, versionId);
 
 		var featureFlags = BuildFeatureFlags(options.FeatureFlags);
@@ -110,10 +114,13 @@ internal static class MinecraftLauncher
 		}
 
 		var gameArguments = ResolveGameArguments(root, launchVariables, featureFlags, options.MinecraftOsName);
-		gameArguments.Add("--width");
-		gameArguments.Add(options.Width.ToString());
-		gameArguments.Add("--height");
-		gameArguments.Add(options.Height.ToString());
+		if (!legacyLaunch)
+		{
+			gameArguments.Add("--width");
+			gameArguments.Add(options.Width.ToString());
+			gameArguments.Add("--height");
+			gameArguments.Add(options.Height.ToString());
+		}
 
 		if (options.ExtraGameArguments is not null)
 		{
@@ -136,13 +143,15 @@ internal static class MinecraftLauncher
 			AssetIndexId = assetIndexId,
 			ClassPathJars = classPathJars,
 			GameArguments = gameArguments.ToArray(),
+			LegacyLaunch = legacyLaunch,
 		};
 	}
 
 	public static void LaunchVanilla(MinecraftLaunchOptions options)
 	{
 		var plan = LaunchVanillaSetup(options);
-		InvokeMain(plan.MainClassName, plan.GameArguments);
+		if (plan.LegacyLaunch) LegacyMinecraftLauncher.Launch(plan, options);
+		else InvokeMain(plan.MainClassName, plan.GameArguments);
 	}
 
 	/// <summary>
@@ -164,7 +173,13 @@ internal static class MinecraftLauncher
 		LogBundleSelection(bundleMatch);
 
 		var plan = BuildLaunchPlan(options, bundleMatch);
-		var transformers = options.AsmTransformers?.ToArray() ?? [];
+		IkvmClassLoaderTransformer[] transformers =
+		[
+			.. options.AsmTransformers ?? Array.Empty<IkvmClassLoaderTransformer>(),
+			.. plan.LegacyLaunch
+				? new[] { LegacyAppletTransform.Transformer, LegacyMinecraftTransform.Transformer }
+				: Array.Empty<IkvmClassLoaderTransformer>(),
+		];
 
 		if (!string.IsNullOrEmpty(options.ClientMappingsPath) && File.Exists(options.ClientMappingsPath))
 		{
@@ -175,7 +190,7 @@ internal static class MinecraftLauncher
 			// Minecraft 26.x+ ships unobfuscated with no proguard mappings — the jar
 			// already uses readable names, so map every name to itself.
 			Mappings.SetMappings(new IdentityMappings());
-			Console.WriteLine("[MinecraftLauncher] no client mappings found — assuming unobfuscated build (identity mappings)");
+			Console.WriteLine("[MinecraftLauncher] no official client mappings; using identity transform names (legacy vanilla stays obfuscated)");
 		}
 
 		try {
@@ -201,6 +216,9 @@ internal static class MinecraftLauncher
 		SetSystemProperty("org.lwjgl.system.allocator", "system");
 		SetSystemProperty("org.lwjgl.system.SharedLibraryExtractPath", options.NativesDirectoryPath);
 		SetSystemProperty("org.lwjgl.librarypath", options.NativesDirectoryPath);
+		SetSystemProperty("org.lwjglx.disable-window-icon", "true");
+		SetSystemProperty("org.lwjglx.awt-canvas-no-create", "true");
+		SetSystemProperty("org.lwjglx.attr-recreate-display", "false");
 
 		if (options.SystemProperties is not null)
 		{
@@ -267,7 +285,7 @@ internal static class MinecraftLauncher
 		var userPropertiesJson = string.IsNullOrWhiteSpace(options.UserPropertiesJson) ? "{}" : options.UserPropertiesJson;
 
 		var libraryDirectory = libraryDirectoryPath;
-		var gameAssetsPath = Path.Combine(assetsRootPath, "virtual", "legacy");
+		var gameAssetsPath = Path.Combine(assetsRootPath, "virtual", assetIndexId);
 
 		return new Dictionary<string, string>(StringComparer.Ordinal)
 		{
@@ -278,7 +296,7 @@ internal static class MinecraftLauncher
 			["assets_index_name"] = assetIndexId,
 			["auth_uuid"] = authUuid,
 			["auth_access_token"] = accessToken,
-			["auth_session"] = $"{accessToken}:{authUuid}",
+			["auth_session"] = accessToken == "0" ? "0" : $"token:{accessToken}:{authUuid.Replace("-", "")}",
 			["user_type"] = userType,
 			["version_type"] = versionType,
 			["user_properties"] = userPropertiesJson,
