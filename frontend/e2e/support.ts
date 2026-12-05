@@ -1,4 +1,14 @@
-import type { BrowserContext, Page } from "@playwright/test";
+import { expect, type BrowserContext, type Page } from "@playwright/test";
+
+/** Assert the stub runtime's actual arguments, not the URL or stored profile. */
+export async function expectRuntimeLaunchArgs(page: Page, expected: string[]): Promise<void> {
+	// The page event can expose about:blank before game.html commits, and
+	// Pages may reload once for isolation. Unlike evaluate inside expect.poll,
+	// this waiter is reinstalled when navigation replaces its execution context.
+	const args = await page.waitForFunction(() => (window as any).__launchArgs);
+	try { expect(await args.jsonValue()).toEqual(expected); }
+	finally { await args.dispose(); }
+}
 
 type GpuOutcome = "available" | "missing" | "null" | "rejected" | "pending";
 
@@ -50,7 +60,7 @@ export async function cacheMinecraft(page: Page): Promise<void> {
 		const mc = await root.getDirectoryHandle("ikvmcraft", { create: true });
 		const versions = await mc.getDirectoryHandle("versions", { create: true });
 		const version = await versions.getDirectoryHandle("26.2", { create: true });
-		async function write(dir: FileSystemDirectoryHandle, name: string, data: string | Uint8Array) {
+		async function write(dir: FileSystemDirectoryHandle, name: string, data: string | Uint8Array<ArrayBuffer>) {
 			const writable = await (await dir.getFileHandle(name, { create: true })).createWritable();
 			await writable.write(data); await writable.close();
 		}
