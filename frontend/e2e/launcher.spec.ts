@@ -1,5 +1,5 @@
 import { test, expect, type Page, type BrowserContext } from "@playwright/test";
-import { cacheMinecraft, mockWebGpu, runtimeStub } from "./support";
+import { cacheMinecraft, expectRuntimeLaunchArgs, mockWebGpu, runtimeStub } from "./support";
 
 const versions = ["26.2", "1.21.4", "1.16.5", "1.13", "1.12.2", "1.8.9", "1.0"];
 const errors = new WeakMap<BrowserContext, string[]>();
@@ -106,8 +106,33 @@ test("cached offline launch passes only the custom name and a zero token to the 
 	const created = context.waitForEvent("page");
 	await page.getByRole("button", { name: "Play offline", exact: true }).click();
 	const game = await created;
-	await expect.poll(() => game.evaluate(() => (window as any).__launchArgs)).toEqual(["26.2", "LocalMiner", "", "0", "legacy"]);
+	await expectRuntimeLaunchArgs(game, ["26.2", "LocalMiner", "", "0", "legacy"]);
 	expect(afterClick.filter(url => /proxy|login|xbox|minecraftservices|bench\.jar/.test(url))).toEqual([]);
+});
+
+test("runtime argument assertion survives replacement of the popup's initial document", async ({ page, context }) => {
+	await context.route("**/_framework/dotnet.js*", route => route.fulfill({ contentType: "application/javascript", body: runtimeStub() }));
+	await page.goto("/");
+	await cacheMinecraft(page);
+	const created = context.waitForEvent("page");
+	await page.evaluate(() => { window.open("about:blank", "_blank"); });
+	const game = await created;
+	await game.evaluate(() => {
+		window.opener = null;
+		// Hold an argument read in flight until this document is replaced. The
+		// old evaluate-based poll then fails deterministically on navigation,
+		// rather than depending on runner speed to happen to hit the race.
+		Object.defineProperty(window, "__launchArgs", { get() {
+			(window as any).__launchArgsRead = true;
+			return new Promise(() => {});
+		} });
+	});
+	const assertion = expectRuntimeLaunchArgs(game, ["26.2", "RaceMiner", "", "0", "legacy"]);
+	await game.waitForFunction(() => (window as any).__launchArgsRead);
+	await Promise.all([
+		assertion,
+		game.goto("/game.html#tcmcraft=launch&version=26.2&loader=vanilla&mode=offline&name=RaceMiner"),
+	]);
 });
 
 test("missing runtime displays a helpful error and closing the popup preserves the launcher", async ({ page, context }) => {
