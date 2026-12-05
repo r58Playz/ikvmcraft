@@ -5,6 +5,7 @@ test.beforeAll(async ({ request }) => {
 	expect(response.ok()).toBe(true);
 	const identity = await response.json();
 	console.info("TCM_NATIVE_TEST_LINK", JSON.stringify(identity));
+	expect(identity.exceptionHandling, "Native libraries must match the pinned .NET/wink exception ABI").toBe("wasm-standard");
 	if (process.env.CI) expect(identity.wink, "CI must link real wink, not a substitute library").toBe("real");
 });
 

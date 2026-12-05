@@ -40,8 +40,12 @@ backend names fail rather than accidentally falling into WebGPU.
 `native/graphics/build.py` builds the actual seven archives and GLFW JavaScript
 used by `loader/IkvmWasm.csproj`. Sources, patches and hashes are pinned. The
 1048-entry desktop procedure table is generated from real archive exports.
-Private symbol labels separate desktop GL wrappers from Emscripten's raw GLES
-transport, avoiding recursion and collision with wink. `compat.c` filters the
+Private symbol labels separate desktop GL wrappers and Mesa evaluator helpers
+from Emscripten's raw GLES transport and wink, avoiding recursion and duplicate
+symbols. Every new native object and link explicitly uses standardized Wasm
+exception handling (`-fwasm-exceptions -sWASM_LEGACY_EXCEPTIONS=0`) to match
+.NET/wink: a successfully linked mixture of legacy and standard EH still fails
+browser validation. `compat.c` filters the
 mobile driver's optimistic extension list; unsupported modern features are not
 an OpenGL 4.6 compatibility promise. The 3.3/GLSL 3.30 interface is experimental,
 not a conformance result.
@@ -103,8 +107,9 @@ silently pass on substitute wink functions. A strong-symbol intersection check
 also rejects native collisions before the managed link. Neither native-only
 variant establishes that WebGPU gameplay remains healthy. Tests
 use real Chromium software WebGL rasterization, not mocked pixels, and do not
-predict MatePad performance. Initial local integration passed all four cases
-with Emscripten 6.0.9; the full app's SDK is not upgraded by that local compiler.
+predict MatePad performance. Local native tests use Emscripten 6.0.9; the full
+app's SDK is not upgraded by that local compiler. The test build records its
+real-wink/stub boundary and exception ABI in `test-info.json`.
 
 ### 3. Real .NET/IKVM/Minecraft gate
 

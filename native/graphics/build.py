@@ -269,7 +269,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--jobs", type=int, default=min(os.cpu_count() or 2, 4))
     parser.add_argument("--output", type=Path, default=ROOT / "statics" / "graphics")
-    parser.add_argument("--tests", action="store_true", help="Also link real GLFW/WebGL2 tests with aborting wink stubs; not the game")
+    parser.add_argument("--tests", action="store_true", help="Also link GLFW/WebGL2 tests with real wink when installed (otherwise explicit aborting test stubs); not the game")
     parser.add_argument("--compat-only", action="store_true", help="Build desktop-GL compatibility archive without GLFW")
     args = parser.parse_args()
     if args.tests and args.compat_only:
@@ -299,7 +299,7 @@ def main():
     run(cmake, "--build", build, "--target", "tcm_glcompat", "--parallel", args.jobs)
     archive = build / "libtcm_glcompat.a"
     count = write_proc_table(nm, archive, build / "proc_table.c")
-    run(emcc, "-O2", "-pthread", "-fwasm-exceptions", "-c", build / "proc_table.c", "-o", build / "proc_table.o")
+    run(emcc, "-O2", "-pthread", "-fwasm-exceptions", "-sWASM_LEGACY_EXCEPTIONS=0", "-c", build / "proc_table.c", "-o", build / "proc_table.o")
     run(emar, "rcs", archive, build / "proc_table.o")
     libraries = [archive, build / "glslang" / "glslang" / "libglslang.a",
                  build / "spirv-cross" / "libspirv-cross-c.a", build / "spirv-cross" / "libspirv-cross-glsl.a",
@@ -313,12 +313,13 @@ def main():
         "sources": {name: {"repository": value[0], "revision": value[1], "sha256": value[2]} for name, value in SOURCES.items()},
         "emscripten": subprocess.check_output([emcc, "--version"], text=True).splitlines()[0],
         "desktopEntryPoints": count,
+        "exceptionHandling": "wasm-standard",
     }, indent=2) + "\n")
     if not args.compat_only:
         glfw = prepare_glfw()
         glfw_build = CACHE / "glfw-build"
         run(emcmake, cmake, "-S", glfw, "-B", glfw_build, "-G", "Ninja" if shutil.which("ninja") else "Unix Makefiles",
-            "-DCMAKE_BUILD_TYPE=Release", "-DCMAKE_CXX_FLAGS=-fwasm-exceptions")
+            "-DCMAKE_BUILD_TYPE=Release", "-DCMAKE_CXX_FLAGS=-fwasm-exceptions -sWASM_LEGACY_EXCEPTIONS=0")
         run(cmake, "--build", glfw_build, "--target", "glfw3_pthread", "--parallel", args.jobs)
         shutil.copyfile(glfw_build / "libglfw3_pthread.a", output / "libglfw3.a")
         shutil.copyfile(glfw / "src" / "js" / "lib_emscripten_glfw3.js", output / "lib_emscripten_glfw3.js")
@@ -326,7 +327,7 @@ def main():
         objects = []
         for name in ("backend", "compat"):
             obj = build / f"{name}.o"
-            run(emcc, "-O3", "-pthread", "-fwasm-exceptions", "-I", headers, "-c", HERE / f"{name}.c", "-o", obj)
+            run(emcc, "-O3", "-pthread", "-fwasm-exceptions", "-sWASM_LEGACY_EXCEPTIONS=0", "-I", headers, "-c", HERE / f"{name}.c", "-o", obj)
             objects.append(obj)
         run(emar, "rcs", output / "libtcm_backend.a", *objects)
     licenses = output / "licenses"
@@ -355,7 +356,7 @@ def main():
         if real_wink and len(wink_js) != 5:
             raise RuntimeError("Expected the five pinned wink JavaScript libraries")
         print("GLFW integration link: " + ("REAL wink + WebGL2" if real_wink else "aborting wink test boundary + WebGL2"), flush=True)
-        common = [emcc, "-O2", "-pthread", "-fwasm-exceptions", "-I", HERE,
+        common = [emcc, "-O2", "-pthread", "-fwasm-exceptions", "-sWASM_LEGACY_EXCEPTIONS=0", "-I", HERE,
                   "-I", glfw / "include", "-I", krypton / "include", "-I", headers,
                   tests / "glfw.c", *wink_sources,
                   output / "libglfw3.a", output / "libtcm_backend.a",
@@ -374,7 +375,7 @@ def main():
         run(*common, "-sPROXY_TO_PTHREAD=1", '-sOFFSCREENCANVASES_TO_PTHREAD=""', "-o", wwwroot / "worker.js")
         shutil.copyfile(tests / "index.html", wwwroot / "index.html")
         shutil.copyfile(output / "build-info.json", wwwroot / "build-info.json")
-        (wwwroot / "test-info.json").write_text(json.dumps({"wink": "real" if real_wink else "aborting-test-stubs", "minecraft": False}) + "\n")
+        (wwwroot / "test-info.json").write_text(json.dumps({"wink": "real" if real_wink else "aborting-test-stubs", "minecraft": False, "exceptionHandling": "wasm-standard"}) + "\n")
         print("GLFW integration tests ready: pnpm --dir frontend test:native-graphics", flush=True)
 
 
