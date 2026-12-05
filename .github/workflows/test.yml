@@ -3,7 +3,7 @@ name: Launcher tests
 on:
   pull_request:
   push:
-    branches: [master, 'arena/**']
+    branches: [master]
   workflow_dispatch:
 
 permissions:
@@ -16,13 +16,17 @@ jobs:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
         with:
-          version: 10
+          package_json_file: frontend/package.json
       - uses: actions/setup-node@v4
         with:
           node-version-file: .nvmrc
           cache: pnpm
           cache-dependency-path: frontend/pnpm-lock.yaml
-      - run: |
+      - env:
+          NODE_ENV: development
+        shell: bash
+        run: |
+          set -o pipefail
           if ! pnpm install --frozen-lockfile 2>&1 | tee "$RUNNER_TEMP/pnpm-install.log"; then
             python3 -c 'import os; from pathlib import Path; message = (Path(os.environ["RUNNER_TEMP"]) / "pnpm-install.log").read_text(errors="replace")[-6000:]; print("::error title=Dependency installation failed::" + message.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A"))'
             exit 1
