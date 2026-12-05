@@ -3,7 +3,7 @@ import { consumeGameAuth, gameWindowUrl, openGamePopup, popupWindowFeatures, rea
 import type { LauncherSettings } from "../src/profile";
 
 const settings: LauncherSettings = {
-	version: "1.8.9", loader: "vanilla", fabric: "0.19.5", accountMode: "offline", offlineName: "Alex_42",
+	version: "1.8.9", graphics: "auto", loader: "vanilla", fabric: "0.19.5", accountMode: "offline", offlineName: "Alex_42",
 };
 const session = "58e3deaf-c8b2-4457-a02f-62c7d2fcff11";
 const microsoft = { playerName: "OnlineMiner", uuid: "0123456789abcdef0123456789abcdef", accessToken: "PRIVATE-TOKEN", userType: "msa" };

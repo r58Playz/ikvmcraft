@@ -7,12 +7,14 @@ import { Launcher } from "./Launcher";
 import { isSupportedMinecraftRelease } from "./versions";
 import type { LauncherSettings } from "./profile";
 import { openGamePopup } from "./launchWindow";
+import { graphicsPreference } from "./graphics";
 
 export const settings = createStore<LauncherSettings>(
-	{ version: "26.2", fabric: "0.19.5", loader: "vanilla", accountMode: "offline", offlineName: "Player" },
+	{ version: "26.2", graphics: "auto", fabric: "0.19.5", loader: "vanilla", accountMode: "offline", offlineName: "Player" },
 	{ ident: "tcmcraft-launcher-1", autosave: "auto", backing: "localstorage" },
 );
 // An old or manually edited preference must not leave the picker unusable.
+settings.graphics = graphicsPreference(settings.graphics);
 if (!isSupportedMinecraftRelease(settings.version)) settings.version = "26.2";
 if (settings.loader !== "fabric" && settings.loader !== "vanilla") settings.loader = "vanilla";
 

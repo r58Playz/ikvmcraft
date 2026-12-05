@@ -1,7 +1,7 @@
 import { css, type FC } from "dreamland/core";
 import { initDotnet, play, dotnetState, type MinecraftAuthInfo } from "./dotnet";
 import { dumpWasmJit } from "./dotnet/jitbench";
-import { GraphicsCompatibilityError, requireWebGpuAdapter } from "./graphics";
+import { GraphicsCompatibilityError, requireGraphicsBackend, type GraphicsPreference } from "./graphics";
 import { downloadFabricMinecraftVersionToOpfs, isMinecraftVersionDownloaded, type MinecraftDownloadProgress } from "./minecraft";
 import { launchVersionId, isLegacyMinecraftVersion, type LoaderKind } from "./versions";
 import { returnToLauncher } from "./launchWindow";
@@ -32,7 +32,7 @@ export function progressFraction(progress: MinecraftDownloadProgress | null): nu
 }
 
 export function Runner(this: FC<
-	{ version: string; fabric: string; loader: LoaderKind; auth: MinecraftAuthInfo },
+	{ version: string; fabric: string; loader: LoaderKind; graphics: GraphicsPreference; auth: MinecraftAuthInfo },
 	{
 		canvas: HTMLCanvasElement; stage: string; error: string; notice: string;
 		progress: MinecraftDownloadProgress | null; fsOpen: boolean; logsOpen: boolean;
@@ -64,13 +64,13 @@ export function Runner(this: FC<
 				return;
 			}
 			if (!navigator.storage?.getDirectory) throw new Error("Your browser doesn't provide the storage Minecraft needs. Try a recent desktop Chromium browser outside private browsing.");
-			this.stage = "Checking WebGPU graphics";
-			// Do this in the actual game document before importing WASM, spawning
-			// runtime workers, or downloading game files. API presence is not enough.
-			await requireWebGpuAdapter();
+			this.stage = "Checking graphics";
+			// Recheck in the actual game document, then select the native backend
+			// before importing WASM, spawning workers, or downloading game files.
+			const graphics = await requireGraphicsBackend(this.graphics);
 			if (!runtimeReady) {
 				this.stage = "Starting the browser runtime";
-				await initDotnet(this.canvas);
+				await initDotnet(this.canvas, graphics);
 				runtimeReady = true;
 			}
 			let versionId = requestedId;

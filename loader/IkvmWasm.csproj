@@ -40,7 +40,11 @@
 		<!-- MAXIMUM_MEMORY is 65535 wasm pages -->
 		<EmccExtraLDFlags>-sWASMFS -sMAXIMUM_MEMORY=4294901760 -sSTACK_SIZE=1MB -sDEFAULT_PTHREAD_STACK_SIZE=1MB -sMALLOC=dlmalloc -sOFFSCREENCANVAS_SUPPORT</EmccExtraLDFlags>
 		<EmccExtraLDFlags>$(EmccExtraLDFlags) -sMIN_FIREFOX_VERSION=2147483647 -sMIN_SAFARI_VERSION=2147483647 -sSUPPORT_LONGJMP=wasm</EmccExtraLDFlags>
-		<EmccExtraLDFlags>$(EmccExtraLDFlags) --js-library $(MSBuildProjectDirectory)/../statics/lib_emscripten_glfw3.js -Wl,--export=__stack_pointer</EmccExtraLDFlags>
+		<EmccExtraLDFlags>$(EmccExtraLDFlags) --js-library $(MSBuildProjectDirectory)/../statics/graphics/lib_emscripten_glfw3.js -Wl,--export=__stack_pointer</EmccExtraLDFlags>
+		<!-- Real GLES3/WebGL2 transport below the native desktop-GL compatibility driver.
+		     Main-thread context proxying works with IKVM's managed render pthreads;
+		     neither JSPI nor a second Java runtime is required. -->
+		<EmccExtraLDFlags>$(EmccExtraLDFlags) -sMIN_WEBGL_VERSION=2 -sMAX_WEBGL_VERSION=2 -sGL_ENABLE_GET_PROC_ADDRESS=1 -sFULL_ES2=1 -sFULL_ES3=1 -sOFFSCREEN_FRAMEBUFFER=1 -sDEFAULT_TO_CXX=1</EmccExtraLDFlags>
 		<!-- the TCP transport behind WasmFS's sockets (emsdk.12): Wisp, on the network pthread -->
 		<EmccExtraLDFlags>$(EmccExtraLDFlags) --pre-js $(MSBuildProjectDirectory)/wasmfs-wisp-transport.js</EmccExtraLDFlags>
 		<!-- wink -->
@@ -166,7 +170,13 @@
 		<NativeFileReference Include="statics.c" />
 
 		<NativeFileReference Include="..\statics\SDL3.a" />
-		<NativeFileReference Include="..\statics\libglfw3.a" />
+		<NativeFileReference Include="..\statics\graphics\libglfw3.a" />
+		<NativeFileReference Include="..\statics\graphics\libtcm_backend.a" />
+		<NativeFileReference Include="..\statics\graphics\libtcm_glcompat.a" />
+		<NativeFileReference Include="..\statics\graphics\libglslang.a" />
+		<NativeFileReference Include="..\statics\graphics\libspirv-cross-c.a" />
+		<NativeFileReference Include="..\statics\graphics\libspirv-cross-glsl.a" />
+		<NativeFileReference Include="..\statics\graphics\libspirv-cross-core.a" />
 		<NativeFileReference Include="..\statics\libwink.a" />
 		<NativeFileReference Include="..\statics\libwink_webgpu.a" />
 		<NativeFileReference Include="..\statics\libwink_tint.a" />

@@ -1,135 +1,151 @@
-# Experimental native WebGL2 work
+# Native WebGL2 backend
 
-## Status: isolated native proof, not a Minecraft fallback
+## Status and acceptance
 
-The app still uses **IKVM + the existing .NET WASM runtime + Fabric + Mesa/wink
-on WebGPU**. None of those dependencies or launcher gates have been replaced.
-No TeaVM, new JSPI integration, MobileGlues backend, or WasmGC migration is part
-of this patch. No WebGL choice appears in the launcher.
+The current branch links a runtime-selected native graphics layer into the
+**existing .NET + IKVM + LWJGL + Fabric** application. WebGPU/Mesa-wink remains
+available; WebGL2 is a separate desktop-OpenGL compatibility implementation.
+There is no new TeaVM, JSPI, MobileGlues or WasmGC integration.
 
-`native/webgl2/` is the first independently buildable, native graphics proof:
+**Actual Minecraft rendering without WebGPU is the acceptance test.** Neither
+building the app, selecting a renderer, drawing native test triangles nor
+publishing Pages proves this. The full-runtime browser gate described below
+must pass before this work is considered a usable fallback. Minecraft 1.0,
+Fabric rendering mods, input/audio, world creation/save/load and Huawei hardware
+still need their own gameplay validation. No Sodium/GL 4.6/FPS guarantee follows
+from the native tests.
+
+## Runtime integration
 
 ```text
-native desktop OpenGL calls / desktop GLSL 1.20
-                    ↓
-         pinned gl4es compatibility code
-                    ↓
-  tcm_webgl2_host_proc → Emscripten GLES bindings
-                    ↓
-         real WebGL 2 / OffscreenCanvas
+Minecraft's unchanged Java renderer (Vanilla or Fabric)
+              ↓ IKVM / existing LWJGL native bindings
+         rebuilt emscripten-glfw + GLX/EGL proc lookup
+              ↓ TCM_GRAPHICS_BACKEND, fixed per runtime
+        ┌──────────────────────┴────────────────────┐
+        │ webgpu                                    │ webgl2
+        Mesa/wink                                   Krypton / NG-GL4ES
+        existing WebGPU transport                   glslang → SPIRV-Cross
+        │                                           Emscripten GLES3 transport
+        WebGPU                                      WebGL2
 ```
 
-This is **not** just `canvas.getContext('webgl2')` or a changed OpenGL version
-string. It compiles C to WASM, loads desktop-GL function pointers from gl4es,
-executes both an immediate-mode/matrix-stack draw and a programmable draw,
-converts desktop GLSL 1.20, uploads a VBO, and verifies inside/outside pixels
-using native `glReadPixels`. GL errors, compile/link failures, unexpected
-pixels, missing contexts, and teardown failures cause a nonzero native exit.
-Emscripten's `LEGACY_GL_EMULATION` is **not** enabled; gl4es does the desktop-GL
-compatibility work.
+`native/graphics/backend.c` supplies the same GLFW backend functions as the
+original seam and routes all procedure lookup to the selected backend. WebGL2
+uses a single main-browser-thread-owned context and Emscripten's command proxy
+from the managed render pthread. Presentation commits an offscreen framebuffer;
+the document canvas is not transferred to the managed render worker. Unknown
+backend names fail rather than accidentally falling into WebGPU.
 
-The proof runs twice: on the browser thread, and in a pthread that owns its
-OffscreenCanvas. Main-thread context proxying and WebGL 1 fallback are disabled.
-It tests with WebGPU absent/forbidden in the document, forbids WebGPU access in
-each pthread, and audits the linked JavaScript for WebGPU/wink references.
-Negative tests block WebGL 2 and suppress rasterization: neither may pass just
-because a context or procedure table exists.
+`native/graphics/build.py` builds the actual seven archives and GLFW JavaScript
+used by `loader/IkvmWasm.csproj`. Sources, patches and hashes are pinned. The
+1048-entry desktop procedure table is generated from real archive exports.
+Private symbol labels separate desktop GL wrappers from Emscripten's raw GLES
+transport, avoiding recursion and collision with wink. `compat.c` filters the
+mobile driver's optimistic extension list; unsupported modern features are not
+an OpenGL 4.6 compatibility promise. The 3.3/GLSL 3.30 interface is experimental,
+not a conformance result.
 
-### What it does NOT establish
+The launcher persists `auto`, `webgpu` or `webgl2`; the game document rechecks the
+chosen path before loading the runtime. `auto` prefers a usable WebGPU adapter,
+then probes WebGL2. **Forced WebGL2 does not inspect `navigator.gpu` or request an
+adapter.** A preflight probe is not a device/context allocation. A later native
+failure is reported; the already-initialized runtime is not silently replaced
+with another backend in the same document.
 
-- **Minecraft 26.2 is not fixed by this proof.** Desktop GLSL 1.20 and legacy
-  fixed-function rendering do not establish the modern renderer's requirements.
-- gl4es is a legacy OpenGL compatibility implementation, **not an OpenGL 4.6
-  implementation**. WebGL 2 does not provide the whole GLES 3.2/desktop GL 4.6
-  API. A version string or a non-null procedure pointer is not conformance.
-- There is no new GLFW/LWJGL/IKVM-linked game artifact yet. The test owns one
-  render context in one render thread; it does not establish context migration,
-  resource sharing, or Minecraft's worker/native-call behavior.
-- No Minecraft version, Fabric mod, Sodium build, touch input, audio, save/load,
-  Huawei GPU, or device browser has been validated by these tests.
-- The browser tests use **real software WebGL rasterization (SwiftShader)**,
-  not a mock graphics context. They are not a hardware benchmark or an FPS
-  prediction. In particular, there is no evidence for a 25–40 FPS claim.
+## Build and tests
 
-## Reproduce
-
-Install Node 24+, pnpm 12.26.0, Python 3.9+, CMake, Make or Ninja, and Emscripten
-6.0.x. The CI workflow uses the same checksum-verified Emscripten **6.0.3** SDK
-release as the existing runtime. The initial local proof used Emscripten
-**6.0.9**, with a separate local compiler/cache; that does not upgrade the app's
-runtime SDK. `build-info.json` records the actual compiler identity.
+Use the application's Emscripten SDK (the shipping release is 6.0.3), CMake,
+Ninja/Make, Node 24+, pnpm 12.26.0 and Python 3.9+:
 
 ```sh
-# Activate the Emscripten environment first, e.g. source /path/to/emsdk_env.sh
-# If using a frozen SDK, allow its test-local cache to build WebGL variants:
-export EM_FROZEN_CACHE=
-python3 native/webgl2/build.py --jobs 2
+# Full .NET/IKVM/native application; requires .NET 11, JDK and Mono too.
+(cd loader && dotnet workload restore)
+make publish GRAPHICS_TESTS=--tests
 
-cd frontend
-pnpm install --frozen-lockfile
-pnpm exec playwright install --with-deps chromium
-pnpm test:native-webgl2
+pnpm --dir frontend test
+pnpm --dir frontend test:e2e
+pnpm --dir frontend test:native-graphics
+pnpm --dir frontend test:runtime-webgl2
 ```
 
-`EMCC` and `CMAKE` can select executable paths. The build downloads a
-SHA-256-verified source archive and writes everything into ignored
-`.cache/native-webgl2/`. The output is **not** copied into the frontend or Pages
-artifact. `frontend/native-test-results/` contains test evidence and failure
-traces; it is ignored too.
+The Pages workflow requires all four levels. A branch/PR build does not publish;
+only a successful `master` build can deploy.
 
-For manual inspection, run
-`python3 native/webgl2/serve.py` after building, then open its port 5032.
-`?variant=worker` selects the pthread proof. The test server binds to `0.0.0.0`
-and serves the required COOP/COEP headers. This page is a developer test, not a
-playable launcher or a public proxy.
+### 1. Launcher tests
 
-The separate **Native WebGL2 proof** workflow compiles from source and runs the
-native browser tests. The launcher unit/mocked-browser suite remains separate;
-a pass in one suite must not be presented as a pass in the other.
+Unit tests exercise auto/forced choice, missing/rejected/late adapters, WebGL2
+context failure/release and persisted handoff. Lightweight browser tests verify
+that `TCM_GRAPHICS_BACKEND=webgl2` reaches the runtime builder even with a
+throwing GPU getter. Their .NET boundary is stubbed: **not Minecraft tests**.
 
-## Dependencies and why this is a separate gate
+### 2. Actual GLFW/native integration
 
-The compiled compatibility dependency is unmodified **ptitSeb/gl4es**, MIT:
+```sh
+# If building this layer only, activate Emscripten first.
+export EM_FROZEN_CACHE=
+python3 native/graphics/build.py --jobs 2 --tests
+pnpm --dir frontend test:native-graphics
+```
 
-- Revision: `8b1a3da5d2331d0f88b70be25963182d46eed857`
-- Source: <https://github.com/ptitSeb/gl4es/tree/8b1a3da5d2331d0f88b70be25963182d46eed857>
-- Archive SHA-256:
-  `1c13cd4064497e12b566fcdb235cf96baacd0e2c2b8f55947e857b17f3b84ac4`
-- Its license is copied to `wwwroot/licenses/gl4es-MIT.txt` alongside the test.
-  Source and binaries are not vendored into Git or the shipping distribution.
+The test links the shipping GLFW, native router, desktop driver and shader
+compilers. Native C creates a GLFW window, obtains desktop GL procedures through
+GLFW, draws fixed-function and desktop GLSL **3.30** triangles, reads four exact
+pixels, swaps, destroys the window and checks context cleanup. Both browser
+thread and `PROXY_TO_PTHREAD` paths are tested, with GPU access forbidden in the
+document and pthread. Blocking WebGL2 or suppressing draws must fail.
 
-NG-GL4ES/Krypton was investigated as a more modern candidate but is **not** a
-linked dependency. Its native-GLES claims do not prove browser compatibility;
-its historical combined build also pulled in unrelated backends. No historical
-Krypton/MobileGlues patch, shader-success bypass, fake feature shim, or shared
-shader-toolchain archive was imported into this proof.
+These particular binaries use **aborting wink stubs** to prove the WebGPU branch
+cannot be called. Production links real wink; the native-only suite cannot
+establish that the dual-runtime link or WebGPU gameplay remains healthy. Tests
+use real Chromium software WebGL rasterization, not mocked pixels, and do not
+predict MatePad performance. Initial local integration passed all four cases
+with Emscripten 6.0.9; the full app's SDK is not upgraded by that local compiler.
 
-Mesa/wink is OpenGL-over-**WebGPU**, not ANGLE, and its WebGL-shaped context API
-does not imply a WebGL renderer. Merely adding `MAX_WEBGL_VERSION=2` to the
-existing wink link cannot convert it to WebGL. Here those flags configure a
-separate, actual GLES-to-WebGL transport beneath a desktop-GL implementation.
+### 3. Real .NET/IKVM/Minecraft gate
 
-## Gates before exposing a fallback
+`frontend/runtime-tests/minecraft.spec.ts` installs the actual Vanilla 26.2
+client through the app's real OPFS installer and starts the built game runtime.
+It does not replace .NET, Java, shaders, draws, Minecraft classes or game files.
+It requires all of the following:
 
-1. **Native draw/readback:** this isolated legacy desktop-GL proof, including the
-   real pthread path, reproducible against the shipping SDK in CI.
-2. **Modern graphics coverage:** decide on and validate a suitable compatibility
-   implementation. Exercise the actual Minecraft shader versions, textures,
-   FBOs, indexed/instanced draws, buffer updates, and capability queries. Missing
-   functionality must fail honestly, not be advertised as OpenGL 4.6.
-3. **Native integration:** rebuild the GLFW/native graphics layer with distinct
-   wink and WebGL dispatch. Cover `gl_backend_*`, GLFW proc lookup, GLX/EGL proc
-   lookup and the static native registry without GL symbol recursion/collisions.
-   Match Mono pthread context ownership, resize, presentation, destruction,
-   offscreen transfer, and failure cleanup. Keep the original WebGPU path intact.
-4. **Full IKVM artifact and gameplay:** test startup/render/input/audio/save/load
-   for the requested Minecraft versions (including 1.0 and 26.2), then compatible
-   Fabric/mod versions. A successful standalone C test is not this validation.
-5. **Launcher and publication:** only after a real runtime backs it, add a
-   persisted experimental WebGL2 selection, backend-specific preflight and
-   diagnostics, and prove that selected path never requests a WebGPU adapter.
-   Re-run the original WebGPU path before publishing the complete app.
+- WebGPU disabled in Chromium and throwing `navigator.gpu` getters in the actual
+  document and .NET pthread bootstrap, with evidence those guards executed.
+- Native backend output confirming WebGL2, more than 60 presented GLFW frames,
+  and a read-only managed observation of Minecraft's actual `TitleScreen`.
+- A non-black, varied real game canvas, no forbidden GPU accesses or page errors,
+  and attached screenshot/output for investigation.
 
-Optimization mods cannot supply a missing backend. WasmGC is a separate runtime
-architecture question, not a rendering flag. Neither should be marked enabled
-as a side effect of this work.
+A splash/loading screen alone cannot satisfy this gate. The read-only
+`GetMinecraftScreen` export never changes Minecraft state. The gate validates
+startup/title rendering, **not yet a playable saved world**. Set
+`TCM_TEST_MINECRAFT_VERSION` to test another release; older obfuscated releases
+need mapping-aware screen observation before they can satisfy this named-class
+check. It is not appropriate to claim them tested from a 26.2 pass.
+
+### 4. Original standalone proof
+
+`native/webgl2/` and `pnpm test:native-webgl2` retain the earlier independent
+legacy gl4es proof (GLSL 1.20 and pthread-owned OffscreenCanvas). It is separate
+from the shipping Krypton backend and is not copied into the app. Its six
+positive/negative tests are useful historical regression coverage, not the
+full-runtime gate above.
+
+## Source and license provenance
+
+The graphics build records exact identities in `graphics/build-info.json` and
+ships dependency licenses under `graphics/licenses/`:
+
+- Krypton/NG-GL4ES `6e153a1622a8d9ef903f7975aafbef2453571bab` (MIT).
+- glslang `7099c123729e02f81d70559e79ee4360096fdfe5` (see upstream license).
+- SPIRV-Cross `adec7acbf41a988713cdb85f93f26c8ca5ea863e` (Apache/MIT;
+  includes its third-party notices).
+- emscripten-glfw `v3.4.0.20250607` (Apache-2.0), retaining the runtime's existing
+  event/input/thread patch while replacing only its graphics seam and rounding
+  CSS positions to the native integer ABI.
+- The existing Mesa-wink release remains linked for the WebGPU path.
+
+Downloaded sources, archives, generated procedures, game files and browser
+artifacts stay in ignored directories, not Git. No new shader-success bypass
+or fake raster output is used. WasmGC is a separate unresolved runtime change,
+not something enabled by Mono's GC safepoint flags.

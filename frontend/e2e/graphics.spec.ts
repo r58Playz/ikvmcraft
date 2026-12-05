@@ -1,10 +1,16 @@
 import { test, expect, type BrowserContext, type Page } from "@playwright/test";
 import { cacheMinecraft, mockWebGpu, runtimeStub } from "./support";
 
-const gameUrl = "/game.html#tcmcraft=launch&version=26.2&loader=vanilla&mode=offline&name=TabletMiner";
+const gameUrl = "/game.html#tcmcraft=launch&version=26.2&loader=vanilla&mode=offline&name=TabletMiner&graphics=webgpu";
 const errors = new WeakMap<BrowserContext, string[]>();
 test.beforeEach(async ({ page, context }) => {
 	errors.set(context, []);
+	// These existing regression cases explicitly exercise the retained WebGPU
+	// path. Automatic/WebGL2 selection is covered separately below.
+	await context.addInitScript(() => {
+		const settings = JSON.parse(localStorage.getItem("dls-tcmcraft-launcher-1") || "{}");
+		if (!settings.graphics) localStorage.setItem("dls-tcmcraft-launcher-1", JSON.stringify({ ...settings, graphics: "webgpu" }));
+	});
 	const track = (page: Page) => page.on("pageerror", error => errors.get(context)!.push(error.message));
 	track(page); context.on("page", track);
 	await context.route("**/proxy/**", route => route.fulfill({ json: { versions: [] } }));
@@ -36,7 +42,7 @@ test("launcher blocks an unavailable adapter, explains why on mobile, and can re
 	context.on("request", request => { if (request.url().includes("/_framework/")) runtimeRequests.push(request.url()); });
 	await page.goto("/");
 	await expect(page.getByRole("alert")).toContainText("No usable WebGPU adapter was found");
-	await expect(page.getByRole("alert")).toContainText("There is no WebGL fallback");
+	await expect(page.getByRole("alert")).toContainText("Select WebGL2 (experimental)");
 	await expect(page.getByRole("button", { name: "Play offline", exact: true })).toBeDisabled();
 	expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 	expect(context.pages()).toHaveLength(1);
@@ -53,7 +59,7 @@ test("launcher blocks an unavailable adapter, explains why on mobile, and can re
 test("Play stays disabled while the asynchronous adapter check is pending", async ({ page, context }) => {
 	await mockWebGpu(context, { launcher: "pending" });
 	await page.goto("/");
-	await expect(page.getByRole("status")).toContainText("Checking WebGPU graphics");
+	await expect(page.getByRole("status")).toContainText("Checking graphics");
 	await expect(page.getByRole("button", { name: "Play offline", exact: true })).toBeDisabled();
 	await page.evaluate(() => (window as any).__webGpuMock.resolve({}));
 	await expect(page.getByRole("button", { name: "Play offline", exact: true })).toBeEnabled();
@@ -125,4 +131,32 @@ test("an unrelated runtime rejection still shows its original error", async ({ p
 	await expect(game.getByRole("alert")).toContainText("Runtime execution failed");
 	await expect(game.getByText("Minecraft has closed.", { exact: false })).toHaveCount(0);
 	expect(await game.evaluate(() => (window as any).__watchMemory(1))).toBe(true);
+});
+
+
+test("forced native WebGL2 is handed into the runtime without touching WebGPU", async ({ page, context }) => {
+	await context.addInitScript(() => {
+		localStorage.setItem("dls-tcmcraft-launcher-1", JSON.stringify({ graphics: "webgl2", version: "26.2", loader: "vanilla", fabric: "0.19.5", accountMode: "offline", offlineName: "TabletMiner" }));
+		(window as any).__gpuReads = 0;
+		Object.defineProperty(navigator, "gpu", { configurable: true, get() { (window as any).__gpuReads++; throw new Error("WebGPU must not be read"); } });
+	});
+	await context.route("**/_framework/dotnet.js*", route => route.fulfill({ contentType: "application/javascript", body: runtimeStub() }));
+	await page.goto("/");
+	await expect(page.getByRole("status")).toContainText("WebGL2 selected");
+	await cacheMinecraft(page);
+	const created = context.waitForEvent("page");
+	await page.getByRole("button", { name: "Play offline", exact: true }).click();
+	const game = await created;
+	await expect.poll(() => game.evaluate(() => (window as any).__runtimeEnvironment?.TCM_GRAPHICS_BACKEND)).toBe("webgl2");
+	expect(await game.evaluate(() => (window as any).__gpuReads)).toBe(0);
+	expect(await page.evaluate(() => (window as any).__gpuReads)).toBe(0);
+	await expect(game.getByRole("alert")).toHaveCount(0);
+});
+
+test("automatic selection uses WebGL2 when no WebGPU adapter exists", async ({ page, context }) => {
+	await context.addInitScript(() => localStorage.setItem("dls-tcmcraft-launcher-1", JSON.stringify({ graphics: "auto" })));
+	await mockWebGpu(context, { launcher: "null" });
+	await page.goto("/");
+	await expect(page.getByRole("status")).toContainText("WebGL2 selected");
+	await expect(page.getByRole("button", { name: "Play offline", exact: true })).toBeEnabled();
 });

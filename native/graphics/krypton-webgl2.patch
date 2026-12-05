@@ -1,0 +1,60 @@
+--- a/src/gl/wrap/glesnative.cpp
++++ b/src/gl/wrap/glesnative.cpp
+@@ -7,7 +7,6 @@
+ 
+ #ifndef __APPLE__
+ #define NATIVE_FUNCTION_HEAD(type, name, ...)                                                                          \
+-    extern "C" GLAPI GLAPIENTRY type name##ARB(__VA_ARGS__) __attribute__((alias(#name)));                             \
+     extern "C" GLAPI GLAPIENTRY type name(__VA_ARGS__) {
+ #else
+ #define NATIVE_FUNCTION_HEAD(type, name, ...) extern "C" GLAPI GLAPIENTRY type name(__VA_ARGS__) {
+--- a/src/gl/gl4es.h
++++ b/src/gl/gl4es.h
+@@ -146,7 +146,6 @@
+     }
+     static inline void errorShim(GLenum error) { // next glGetError will be "error" from gl4es
+         DBG(write_log("now ERROR! %s", PrintEnum(error));)
+-        return;
+         if (glstate->type_error && glstate->shim_error == GL_NO_ERROR) glstate->type_error = 1;
+         if (glstate->shim_error == GL_NO_ERROR) glstate->shim_error = error;
+     }
+--- a/src/gl/loader.h
++++ b/src/gl/loader.h
+@@ -227,6 +227,11 @@
+ #define LOAD_GBM(name) LOAD_LIB(gbm, name)
+ 
+ #if defined(AMIGAOS4) || defined(NOEGL) || defined(__EMSCRIPTEN__)
++/* WebGL entry points have no EGL loader. Try the core name before EXT. */
++#define LOAD_GLES3_OR_EXT(name) \
++    DEFINE_RAW(gles, name); \
++    LOAD_RAW_3(gles, name, proc_address(gles, #name), proc_address(gles, #name "EXT"), (void)0;)
++
+ #define LOAD_GLES_OES(name)                                                                                            \
+     DEFINE_RAW(gles, name);                                                                                            \
+     { LOAD_RAW(gles, name, proc_address(gles, #name "OES")); }
+--- a/src/gl/wrap/glesnative.cpp
++++ b/src/gl/wrap/glesnative.cpp
+@@ -46,12 +46,12 @@
+ NATIVE_FUNCTION_HEAD(void, glDrawArraysIndirect, GLenum mode, const void* indirect)
+ NATIVE_FUNCTION_END_NO_RETURN(void, glDrawArraysIndirect, mode, indirect)
+ 
+-VISIBLE void glBindFragDataLocationIndexed(GLuint program, GLuint colorNumber, GLuint index, const char* name) {
++extern "C" VISIBLE void glBindFragDataLocationIndexed(GLuint program, GLuint colorNumber, GLuint index, const char* name) {
+     LOAD_GLES3(glBindFragDataLocationIndexedEXT);
+     gles_glBindFragDataLocationIndexedEXT(program, colorNumber, index, name);
+ }
+ 
+-VISIBLE GLint glGetFragDataIndex(GLuint program, const char* name) {
++extern "C" VISIBLE GLint glGetFragDataIndex(GLuint program, const char* name) {
+     LOAD_GLES3(glGetFragDataIndexEXT);
+     return gles_glGetFragDataIndexEXT(program, name);
+ }
+@@ -61,7 +61,7 @@
+ //     gles_glBindFragDataLocationEXT(program, colorNumber, name);
+ // }
+ 
+-VISIBLE GLint glGetProgramResourceLocationIndex(GLuint program, GLenum programInterface, const char* name) {
++extern "C" VISIBLE GLint glGetProgramResourceLocationIndex(GLuint program, GLenum programInterface, const char* name) {
+     LOAD_GLES3(glGetProgramResourceLocationIndexEXT);
+     return gles_glGetProgramResourceLocationIndexEXT(program, programInterface, name);
+ }
