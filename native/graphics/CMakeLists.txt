@@ -10,7 +10,9 @@ endif()
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_INTERPROCEDURAL_OPTIMIZATION OFF)
-add_compile_options(-pthread -fwasm-exceptions)
+# Match the pinned .NET/wink runtime: legacy and standardized Wasm EH cannot
+# coexist in a single browser module, even when the static link succeeds.
+add_compile_options(-pthread -fwasm-exceptions -sWASM_LEGACY_EXCEPTIONS=0)
 set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
 set(ENABLE_RTTI ON CACHE BOOL "" FORCE)
 set(ENABLE_HLSL OFF CACHE BOOL "" FORCE)

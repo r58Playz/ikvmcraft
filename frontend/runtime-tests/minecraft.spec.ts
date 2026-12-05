@@ -79,6 +79,11 @@ test(`Minecraft ${version} reaches its real title screen and renders over WebGL2
 			return api?.GetMinecraftScreen ? await api.GetMinecraftScreen() : "missing-diagnostic";
 		}), { timeout: 5 * 60_000, message: "Minecraft must finish resource loading and reach its actual TitleScreen" }).toContain("TitleScreen");
 
+		// The reflected screen must be unobscured, then actually receive render
+		// frames before sampling. A previous splash frame is not game evidence.
+		const beforeTitleFrames = await page.evaluate(() => (window as any).wasm.Module._emscripten_glfw3_get_frame_count());
+		await expect.poll(() => page.evaluate(() => (window as any).wasm.Module._emscripten_glfw3_get_frame_count())).toBeGreaterThan(beforeTitleFrames + 3);
+
 		const pixels = await page.evaluate(() => {
 			const game = document.querySelector<HTMLCanvasElement>("#canvas")!;
 			const copy = document.createElement("canvas");

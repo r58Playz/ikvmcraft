@@ -40,8 +40,12 @@ backend names fail rather than accidentally falling into WebGPU.
 `native/graphics/build.py` builds the actual seven archives and GLFW JavaScript
 used by `loader/IkvmWasm.csproj`. Sources, patches and hashes are pinned. The
 1048-entry desktop procedure table is generated from real archive exports.
-Private symbol labels separate desktop GL wrappers from Emscripten's raw GLES
-transport, avoiding recursion and collision with wink. `compat.c` filters the
+Private symbol labels separate desktop GL wrappers and Mesa evaluator helpers
+from Emscripten's raw GLES transport and wink, avoiding recursion and duplicate
+symbols. Every new native object and link explicitly uses standardized Wasm
+exception handling (`-fwasm-exceptions -sWASM_LEGACY_EXCEPTIONS=0`) to match
+.NET/wink: a successfully linked mixture of legacy and standard EH still fails
+browser validation. `compat.c` filters the
 mobile driver's optimistic extension list; unsupported modern features are not
 an OpenGL 4.6 compatibility promise. The 3.3/GLSL 3.30 interface is experimental,
 not a conformance result.
@@ -95,12 +99,17 @@ pixels, swaps, destroys the window and checks context cleanup. Both browser
 thread and `PROXY_TO_PTHREAD` paths are tested, with GPU access forbidden in the
 document and pthread. A further core-profile pthread case checks that GLFW preserves the requested profile/forward-compatible flags and draws through desktop GLSL 3.30 without legacy APIs. Blocking WebGL2 or suppressing draws must fail.
 
-These particular binaries use **aborting wink stubs** to prove the WebGPU branch
-cannot be called. Production links real wink; the native-only suite cannot
-establish that the dual-runtime link or WebGPU gameplay remains healthy. Tests
+A standalone local build without the runtime archives uses **aborting wink
+stubs** to prove the WebGPU branch cannot be called. When the pinned `statics/`
+archives exist, as in full CI, these tests link **real wink** and its five JS
+libraries alongside WebGL2 instead. CI asserts that build identity; it cannot
+silently pass on substitute wink functions. A strong-symbol intersection check
+also rejects native collisions before the managed link. Neither native-only
+variant establishes that WebGPU gameplay remains healthy. Tests
 use real Chromium software WebGL rasterization, not mocked pixels, and do not
-predict MatePad performance. Initial local integration passed all four cases
-with Emscripten 6.0.9; the full app's SDK is not upgraded by that local compiler.
+predict MatePad performance. Local native tests use Emscripten 6.0.9; the full
+app's SDK is not upgraded by that local compiler. The test build records its
+real-wink/stub boundary and exception ABI in `test-info.json`.
 
 ### 3. Real .NET/IKVM/Minecraft gate
 
@@ -112,7 +121,7 @@ It requires all of the following:
 - WebGPU disabled in Chromium and throwing `navigator.gpu` getters in the actual
   document and .NET pthread bootstrap, with evidence those guards executed.
 - Native backend output confirming WebGL2, more than 60 presented GLFW frames,
-  and a read-only managed observation of Minecraft's actual `TitleScreen`.
+  and a read-only managed observation of Minecraft's actual `TitleScreen`, with its resource-loading overlay absent and subsequent title frames presented.
 - A non-black, varied real game canvas, no forbidden GPU accesses or page errors,
   and attached screenshot/output for investigation.
 

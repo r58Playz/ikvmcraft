@@ -215,6 +215,11 @@ def namespaces(source_dir, build):
     # their arguments. Macro renaming would change the browser lookup names or
     # recurse into this desktop wrapper in a single static Wasm namespace.
     lines = ["/* Generated symbol labels; only included by the compatibility driver. */"]
+    # Krypton's evaluator comes from old Mesa. Wink contains the same public
+    # helper names in its monolithic Mesa object, so GL entry-point namespacing
+    # alone is insufficient when both real backends are linked.
+    for name in sorted(set(re.findall(r"\b_math_[A-Za-z0-9_]+\b", all_text))):
+        lines.append(f"#pragma redefine_extname {name} tcm_krypton{name}")
     for name in sorted(gl_names):
         target = f"tcm_krypton_{name}"
         if name not in raw:
@@ -250,11 +255,21 @@ def write_proc_table(nm, archive, output):
     return len(entries)
 
 
+def check_wink_collisions(nm, libraries, wink_libraries):
+    def strong_symbols(paths):
+        text = subprocess.check_output([nm, "--defined-only", "--extern-only", *map(str, paths)], text=True)
+        return set(re.findall(r"\b[BDGIRST]\s+(\S+)", text))
+    collisions = strong_symbols(libraries) & strong_symbols(wink_libraries)
+    if collisions:
+        raise RuntimeError("Native backend symbol collisions with real wink: " + ", ".join(sorted(collisions)))
+    print("Real wink/native desktop-driver strong-symbol collision check passed", flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--jobs", type=int, default=min(os.cpu_count() or 2, 4))
     parser.add_argument("--output", type=Path, default=ROOT / "statics" / "graphics")
-    parser.add_argument("--tests", action="store_true", help="Also link real GLFW/WebGL2 tests with aborting wink stubs; not the game")
+    parser.add_argument("--tests", action="store_true", help="Also link GLFW/WebGL2 tests with real wink when installed (otherwise explicit aborting test stubs); not the game")
     parser.add_argument("--compat-only", action="store_true", help="Build desktop-GL compatibility archive without GLFW")
     args = parser.parse_args()
     if args.tests and args.compat_only:
@@ -284,7 +299,7 @@ def main():
     run(cmake, "--build", build, "--target", "tcm_glcompat", "--parallel", args.jobs)
     archive = build / "libtcm_glcompat.a"
     count = write_proc_table(nm, archive, build / "proc_table.c")
-    run(emcc, "-O2", "-pthread", "-fwasm-exceptions", "-c", build / "proc_table.c", "-o", build / "proc_table.o")
+    run(emcc, "-O2", "-pthread", "-fwasm-exceptions", "-sWASM_LEGACY_EXCEPTIONS=0", "-c", build / "proc_table.c", "-o", build / "proc_table.o")
     run(emar, "rcs", archive, build / "proc_table.o")
     libraries = [archive, build / "glslang" / "glslang" / "libglslang.a",
                  build / "spirv-cross" / "libspirv-cross-c.a", build / "spirv-cross" / "libspirv-cross-glsl.a",
@@ -298,12 +313,13 @@ def main():
         "sources": {name: {"repository": value[0], "revision": value[1], "sha256": value[2]} for name, value in SOURCES.items()},
         "emscripten": subprocess.check_output([emcc, "--version"], text=True).splitlines()[0],
         "desktopEntryPoints": count,
+        "exceptionHandling": "wasm-standard",
     }, indent=2) + "\n")
     if not args.compat_only:
         glfw = prepare_glfw()
         glfw_build = CACHE / "glfw-build"
         run(emcmake, cmake, "-S", glfw, "-B", glfw_build, "-G", "Ninja" if shutil.which("ninja") else "Unix Makefiles",
-            "-DCMAKE_BUILD_TYPE=Release", "-DCMAKE_CXX_FLAGS=-fwasm-exceptions")
+            "-DCMAKE_BUILD_TYPE=Release", "-DCMAKE_CXX_FLAGS=-fwasm-exceptions -sWASM_LEGACY_EXCEPTIONS=0")
         run(cmake, "--build", glfw_build, "--target", "glfw3_pthread", "--parallel", args.jobs)
         shutil.copyfile(glfw_build / "libglfw3_pthread.a", output / "libglfw3.a")
         shutil.copyfile(glfw / "src" / "js" / "lib_emscripten_glfw3.js", output / "lib_emscripten_glfw3.js")
@@ -311,7 +327,7 @@ def main():
         objects = []
         for name in ("backend", "compat"):
             obj = build / f"{name}.o"
-            run(emcc, "-O3", "-pthread", "-fwasm-exceptions", "-I", headers, "-c", HERE / f"{name}.c", "-o", obj)
+            run(emcc, "-O3", "-pthread", "-fwasm-exceptions", "-sWASM_LEGACY_EXCEPTIONS=0", "-I", headers, "-c", HERE / f"{name}.c", "-o", obj)
             objects.append(obj)
         run(emar, "rcs", output / "libtcm_backend.a", *objects)
     licenses = output / "licenses"
@@ -323,16 +339,26 @@ def main():
     if not args.compat_only:
         shutil.copyfile(source("glfw") / "LICENSE.txt", licenses / "emscripten-glfw-Apache-2.0.txt")
 
+    wink_libraries = [ROOT / "statics" / name for name in ("libwink.a", "libwink_webgpu.a", "libwink_tint.a")]
+    real_wink = all(path.is_file() for path in wink_libraries)
+    if real_wink and not args.compat_only:
+        check_wink_collisions(nm, [output / "libglfw3.a", output / "libtcm_backend.a", *libraries], wink_libraries)
+
     if args.tests:
         wwwroot = CACHE / "wwwroot"
         wwwroot.mkdir(exist_ok=True)
         tests = HERE / "tests"
-        # Use the actual shipping GLFW, backend seam, proc table and shader
-        # compiler. Wink is an explicitly aborting test boundary; production
-        # linking and the real Minecraft test remain separate required gates.
-        common = [emcc, "-O2", "-pthread", "-fwasm-exceptions", "-I", HERE,
+        # Full-runtime builds test the real dual-library link before paying
+        # for managed AOT. A standalone developer build without statics uses
+        # explicitly aborting wink stubs instead; it cannot validate real wink.
+        wink_sources = wink_libraries if real_wink else [tests / "abort-wink.c"]
+        wink_js = sorted((ROOT / "statics" / "wink-js").glob("*.js")) if real_wink else []
+        if real_wink and len(wink_js) != 5:
+            raise RuntimeError("Expected the five pinned wink JavaScript libraries")
+        print("GLFW integration link: " + ("REAL wink + WebGL2" if real_wink else "aborting wink test boundary + WebGL2"), flush=True)
+        common = [emcc, "-O2", "-pthread", "-fwasm-exceptions", "-sWASM_LEGACY_EXCEPTIONS=0", "-I", HERE,
                   "-I", glfw / "include", "-I", krypton / "include", "-I", headers,
-                  tests / "glfw.c", tests / "abort-wink.c",
+                  tests / "glfw.c", *wink_sources,
                   output / "libglfw3.a", output / "libtcm_backend.a",
                   *[output / library.name for library in libraries],
                   "--js-library", output / "lib_emscripten_glfw3.js",
@@ -343,10 +369,13 @@ def main():
                   "-sPTHREAD_POOL_SIZE=1", "-sALLOW_MEMORY_GROWTH=1", "-sINITIAL_MEMORY=67108864",
                   "-sMAXIMUM_MEMORY=536870912", "-sASSERTIONS=2", "-sGL_ASSERTIONS=1",
                   "-sENVIRONMENT=web,worker", "-sEXIT_RUNTIME=1"]
+        for js in wink_js:
+            common.extend(["--js-library", js])
         run(*common, "-o", wwwroot / "main.js")
         run(*common, "-sPROXY_TO_PTHREAD=1", '-sOFFSCREENCANVASES_TO_PTHREAD=""', "-o", wwwroot / "worker.js")
         shutil.copyfile(tests / "index.html", wwwroot / "index.html")
         shutil.copyfile(output / "build-info.json", wwwroot / "build-info.json")
+        (wwwroot / "test-info.json").write_text(json.dumps({"wink": "real" if real_wink else "aborting-test-stubs", "minecraft": False, "exceptionHandling": "wasm-standard"}) + "\n")
         print("GLFW integration tests ready: pnpm --dir frontend test:native-graphics", flush=True)
 
 
