@@ -16,11 +16,18 @@ test(`Minecraft ${version} reaches its real title screen and renders over WebGL2
 	const guardedWorkerScripts = new Set<string>();
 	let guardsReady = 0;
 	let nativeWebGl2 = false;
+	let gameExited = false;
+	const assertClientRunning = () => {
+		if (errors.length) throw new Error(errors.join("\n"));
+		if (gameExited) throw new Error("The real Minecraft client exited before completing the render gate. See minecraft-runtime-output.");
+	};
 	page.on("console", message => {
 		const line = message.text();
 		logs.push(line);
 		if (logs.length > 6000) logs.shift();
 		if (line.includes("[graphics] WebGL2 / native desktop-GL compatibility")) nativeWebGl2 = true;
+		if (line === "Exited") gameExited = true;
+		if (line.startsWith("TCM_REAL_INSTALL") || line.includes("[graphics]") || line === "dotnet initialized" || line === "Exited") console.info("[real-minecraft]", line);
 		if (line.includes("TCM_WORKER_WEBGPU_GUARD_READY")) guardsReady++;
 		if (line.includes("TCM_FORBIDDEN_WEBGPU_ACCESS")) errors.push(line);
 	});
@@ -68,21 +75,27 @@ test(`Minecraft ${version} reaches its real title screen and renders over WebGL2
 		const hash = new URLSearchParams({ tcmcraft: "launch", version, loader: "vanilla", mode: "offline", name: "WebGlMiner", graphics: "webgl2" });
 		await page.goto(`/game.html?${query}#${hash}`);
 		await expect.poll(async () => {
-			if (errors.length) throw new Error(errors.join("\n"));
+			assertClientRunning();
 			const alert = await page.getByRole("alert").allTextContents();
 			if (alert.length) throw new Error(alert.join("\n"));
 			return page.evaluate(() => (window as any).wasm?.Module?._emscripten_glfw3_get_frame_count?.() || 0);
 		}, { timeout: 10 * 60_000, message: "The real Minecraft client must present frames, not just initialize Java" }).toBeGreaterThan(60);
 
-		await expect.poll(async () => page.evaluate(async () => {
-			const api = (window as any).wasm?.exports?.IkvmWasm;
-			return api?.GetMinecraftScreen ? await api.GetMinecraftScreen() : "missing-diagnostic";
-		}), { timeout: 5 * 60_000, message: "Minecraft must finish resource loading and reach its actual TitleScreen" }).toContain("TitleScreen");
+		await expect.poll(async () => {
+			assertClientRunning();
+			return page.evaluate(async () => {
+				const api = (window as any).wasm?.exports?.IkvmWasm;
+				return api?.GetMinecraftScreen ? await api.GetMinecraftScreen() : "missing-diagnostic";
+			});
+		}, { timeout: 5 * 60_000, message: "Minecraft must finish resource loading and reach its actual TitleScreen" }).toContain("TitleScreen");
 
 		// The reflected screen must be unobscured, then actually receive render
 		// frames before sampling. A previous splash frame is not game evidence.
 		const beforeTitleFrames = await page.evaluate(() => (window as any).wasm.Module._emscripten_glfw3_get_frame_count());
-		await expect.poll(() => page.evaluate(() => (window as any).wasm.Module._emscripten_glfw3_get_frame_count())).toBeGreaterThan(beforeTitleFrames + 3);
+		await expect.poll(() => {
+			assertClientRunning();
+			return page.evaluate(() => (window as any).wasm.Module._emscripten_glfw3_get_frame_count());
+		}).toBeGreaterThan(beforeTitleFrames + 3);
 
 		const pixels = await page.evaluate(() => {
 			const game = document.querySelector<HTMLCanvasElement>("#canvas")!;

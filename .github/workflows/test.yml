@@ -1,9 +1,9 @@
 name: Launcher tests
 
+# Called by deploy.yml in parallel with the runtime build, not duplicated as
+# a second automatic workflow for every push/PR. Manual quick checks remain.
 on:
-  pull_request:
-  push:
-    branches: [master]
+  workflow_call:
   workflow_dispatch:
 
 permissions:
@@ -55,4 +55,5 @@ jobs:
           java-version: '17'
       - run: python3 build-lwjgl-compat.py test
       - run: python3 -m py_compile build-ikvmc.py build-lwjgl-compat.py
+      - run: python3 -m unittest discover -s build-tools/tests -p 'test_*.py'
       - run: python3 build-ikvmc.py emit

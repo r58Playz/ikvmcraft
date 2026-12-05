@@ -76,6 +76,34 @@ pnpm --dir frontend test:runtime-webgl2
 The Pages workflow requires the launcher, shipping native and real-client gates. A branch/PR build does not publish;
 only a successful `master` build can deploy.
 
+### CI build reuse and deployment speed
+
+Launcher/legacy-bridge checks run in parallel with the runtime job through the
+reusable `test.yml` workflow; they are no longer repeated by a second automatic
+workflow. Full CI prepares dependencies once and calls `make runtime` for the
+managed publish, rather than preparing/relinking dependencies again inside
+`make publish`. Native compilation uses up to four available CPUs by default
+(`GRAPHICS_JOBS` can override this).
+
+Exact content-keyed caches retain (a) the compiled Java/.NET/native runtime and
+(b) the real-wink native browser-test binaries. A warm UI-only change can skip
+Mono/workload setup, dependency preparation and the complete native/AOT link,
+while still building the new frontend. Loader, native, release-pin, compiler,
+resource-loader or build-setting changes invalidate the appropriate output;
+changed .NET SDK versions cannot reuse old managed runtime output. Generated
+`obj/`, `bin/` and restored manifests are not source-key inputs. Prefix hits on
+the dependency/download cache always discard derived native/managed bundles
+before rebuilding. Cached runtime chunks, build identity, JDK image and license
+files are checked for completeness before use.
+
+**Caches reuse builds, not test results.** Both the real-wink native browser
+suite and actual Minecraft-without-WebGPU gate run even on warm hits, and Pages
+deployment still requires the launcher/bridge checks too. Compiled output may
+be cached before the game gate finishes; that never permits deployment after a
+failed game test. Cold builds and first runs on a new cache scope still pay the
+full compile cost. Each workflow summary reports the two exact cache hits;
+no fixed time reduction is promised without measuring a warm run.
+
 ### 1. Launcher tests
 
 Unit tests exercise auto/forced choice, missing/rejected/late adapters, WebGL2

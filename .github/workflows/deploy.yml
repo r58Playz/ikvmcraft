@@ -15,10 +15,17 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  checks:
+    name: Launcher and legacy bridge checks
+    uses: ./.github/workflows/test.yml
+
   build:
     name: Build and test complete site
     runs-on: ubuntu-latest
     timeout-minutes: 90
+    env:
+      TCM_BUILD_AOT: 'true'
+      TCM_BUILD_WASM_OPT: 'false'
     steps:
       - name: Check out source
         uses: actions/checkout@v4
@@ -42,82 +49,138 @@ jobs:
         run: |
           set -o pipefail
           if ! pnpm install --frozen-lockfile 2>&1 | tee "$RUNNER_TEMP/pnpm-install.log"; then
-            python3 -c 'import os; from pathlib import Path; message = (Path(os.environ["RUNNER_TEMP"]) / "pnpm-install.log").read_text(errors="replace")[-6000:]; print("::error title=Dependency installation failed::" + message.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A"))'
+            python3 ../build-tools/report-ci-failure.py --title "Dependency installation failed" "$RUNNER_TEMP/pnpm-install.log"
             exit 1
           fi
         working-directory: frontend
-
-      - name: Test and build launcher and game window
-        run: pnpm test && pnpm build
-        working-directory: frontend
-
-      - name: Install browser for launcher tests
-        run: pnpm exec playwright install --with-deps chromium
-        working-directory: frontend
-
-      - name: Test launcher and popup flow
-        run: pnpm test:e2e
-        working-directory: frontend
-
-      - name: Set up Java for legacy compatibility bridge
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '17'
-
-      - name: Test legacy bytecode bridge
-        run: python3 build-lwjgl-compat.py test
 
       - name: Set up .NET
         uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 11.0.x
 
-      - name: Install Mono
-        run: sudo apt-get update && sudo apt-get install -y mono-devel cmake ninja-build
+      - name: Identify exact build inputs
+        id: keys
+        run: python3 build-tools/ci-cache-key.py --sdk "$(dotnet --version)" --platform "${{ runner.os }}-${{ runner.arch }}" --aot "$TCM_BUILD_AOT" --opt "$TCM_BUILD_WASM_OPT" --github-output "$GITHUB_OUTPUT"
 
-      - name: Restore WebAssembly workload
-        run: dotnet workload restore
-        working-directory: loader
-
-      - name: Restore pinned runtime dependencies
+      - name: Restore compiled game runtime
         id: runtime-cache
         uses: actions/cache/restore@v4
         with:
           path: |
+            frontend/public/_framework/
+            frontend/public/image/
+            frontend/public/graphics/
+          # No prefix fallback: compiled code is valid only for these exact
+          # loader/native/dependency inputs, SDK and AOT/optimization settings.
+          key: ${{ steps.keys.outputs.runtime }}
+
+      - name: Restore native browser-test binaries
+        id: native-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: .cache/graphics/wwwroot/
+          key: ${{ steps.keys.outputs.native }}
+
+      - name: Set up Java for runtime dependencies
+        if: steps.runtime-cache.outputs.cache-hit != 'true' || steps.native-cache.outputs.cache-hit != 'true'
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Install Mono and native build tools
+        if: steps.runtime-cache.outputs.cache-hit != 'true' || steps.native-cache.outputs.cache-hit != 'true'
+        run: sudo apt-get update && sudo apt-get install -y mono-devel cmake ninja-build
+
+      - name: Restore WebAssembly workload
+        if: steps.runtime-cache.outputs.cache-hit != 'true'
+        run: dotnet workload restore
+        working-directory: loader
+
+      - name: Restore prepared runtime dependencies
+        id: deps-cache
+        if: steps.runtime-cache.outputs.cache-hit != 'true' || steps.native-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/restore@v4
+        with:
+          path: |
             statics/
+            jars/
             .cache/graphics/
-          key: runtime-deps-${{ runner.os }}-${{ hashFiles('Makefile') }}-${{ hashFiles('build-ikvmc.py', 'build-lwjgl-compat.py', 'build-tools/*.java', 'ikvmc*.json', 'native/graphics/**') }}
-          restore-keys: runtime-deps-${{ runner.os }}-${{ hashFiles('Makefile') }}-
+            loader/Generated.targets
+            loader/ikvmc-manifest.g.json
+          key: ${{ steps.keys.outputs.dependencies }}
+          restore-keys: ${{ steps.keys.outputs.dependencies-prefix }}
 
       - name: Prepare native and Java dependencies
+        if: (steps.runtime-cache.outputs.cache-hit != 'true' || steps.native-cache.outputs.cache-hit != 'true') && steps.deps-cache.outputs.cache-hit != 'true'
         shell: bash
         run: |
-          set -o pipefail
+          set -euo pipefail
+          # A prefix hit reuses downloads, not possibly stale compiled code.
+          # ikvmc.sh otherwise trusts an existing DLL without checking inputs.
+          for directory in statics jars; do
+            if [ -d "$directory" ]; then
+              find "$directory" -maxdepth 1 -type f -name 'ikvmc_*' -delete
+            fi
+          done
+          rm -rf .cache/graphics/build .cache/graphics/glfw-build .cache/graphics/krypton .cache/graphics/glfw
           if ! make deps GRAPHICS_TESTS=--tests 2>&1 | tee "$RUNNER_TEMP/runtime-deps.log"; then
             python3 build-tools/report-ci-failure.py --title "Runtime dependencies failed" "$RUNNER_TEMP/runtime-deps.log"
             exit 1
           fi
 
       - name: Save prepared runtime dependencies
-        if: steps.runtime-cache.outputs.cache-hit != 'true'
+        if: (steps.runtime-cache.outputs.cache-hit != 'true' || steps.native-cache.outputs.cache-hit != 'true') && steps.deps-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
           path: |
             statics/
+            jars/
             .cache/graphics/
-          key: ${{ steps.runtime-cache.outputs.cache-primary-key }}
+            loader/Generated.targets
+            loader/ikvmc-manifest.g.json
+          key: ${{ steps.keys.outputs.dependencies }}
+
+      - name: Install browser for native and Minecraft tests
+        run: pnpm exec playwright install --with-deps chromium
+        working-directory: frontend
 
       - name: Test actual native GLFW WebGL2 integration
         run: pnpm --dir frontend test:native-graphics
 
-      - name: Build complete WebAssembly game distribution
+      - name: Save native browser-test binaries
+        if: steps.native-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: .cache/graphics/wwwroot/
+          key: ${{ steps.keys.outputs.native }}
+
+      - name: Build complete WebAssembly game runtime
+        if: steps.runtime-cache.outputs.cache-hit != 'true'
+        shell: bash
         run: |
           set -o pipefail
-          if ! make publish AOT=true OPT=false GRAPHICS_TESTS=--tests 2>&1 | tee "$RUNNER_TEMP/runtime-build.log"; then
+          if ! make runtime AOT="$TCM_BUILD_AOT" OPT="$TCM_BUILD_WASM_OPT" 2>&1 | tee "$RUNNER_TEMP/runtime-build.log"; then
             python3 build-tools/report-ci-failure.py --title "Runtime build failed" "$RUNNER_TEMP/runtime-build.log"
             exit 1
           fi
+
+      - name: Verify complete compiled runtime
+        run: python3 build-tools/verify-site.py frontend/public --runtime-only
+
+      - name: Save compiled game runtime
+        if: steps.runtime-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            frontend/public/_framework/
+            frontend/public/image/
+            frontend/public/graphics/
+          key: ${{ steps.keys.outputs.runtime }}
+
+      - name: Build launcher and assemble complete distribution
+        run: pnpm --dir frontend build
 
       - name: Render actual Minecraft without WebGPU
         shell: bash
@@ -129,30 +192,25 @@ jobs:
           fi
 
       - name: Verify Pages distribution
-        run: |
-          python3 - <<'PY'
-          from pathlib import Path
-          root = Path('frontend/dist')
-          for name in ('index.html', 'game.html', 'coi-serviceworker.js', '_framework/dotnet.js', '_framework/split-resources.json'):
-              path = root / name
-              if not path.is_file() or path.stat().st_size == 0:
-                  raise SystemExit(f'Missing required site asset: {name}')
-          if '<div id="app"' not in (root / 'index.html').read_text() or not any((root / 'assets').glob('launcher-*.js')):
-              raise SystemExit('The artifact is not the built launcher; refusing to publish repository/Jekyll content.')
-          image = root / 'image'
-          if not image.is_dir() or not any(p.is_file() for p in image.rglob('*')):
-              raise SystemExit('Missing Java runtime image; refusing to deploy a launcher-only build.')
-          total = sum(p.stat().st_size for p in root.rglob('*') if p.is_file())
-          if total > 1024 ** 3:
-              raise SystemExit(f'Site exceeds the GitHub Pages 1 GiB limit: {total} bytes')
-          (root / '.nojekyll').touch()
-          print(f'Complete site ready: {total / 1024 ** 2:.1f} MiB')
-          PY
+        run: python3 build-tools/verify-site.py frontend/dist
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3
         with:
           path: frontend/dist
+
+      - name: Record build reuse
+        if: always()
+        env:
+          RUNTIME_CACHE_HIT: ${{ steps.runtime-cache.outputs.cache-hit }}
+          NATIVE_CACHE_HIT: ${{ steps.native-cache.outputs.cache-hit }}
+        run: |
+          {
+            echo "### Build reuse"
+            echo "- Exact compiled-runtime cache hit: ${RUNTIME_CACHE_HIT:-false}"
+            echo "- Exact native-test binary cache hit: ${NATIVE_CACHE_HIT:-false}"
+            echo "- Launcher/bridge checks run in parallel. Native browser and actual Minecraft render gates still run on cache hits."
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload browser diagnostics on failure
         if: failure()
@@ -163,13 +221,15 @@ jobs:
             frontend/test-results
             frontend/runtime-test-results
             frontend/graphics-test-results
+            frontend/public/graphics/build-info.json
+            .cache/graphics/wwwroot/test-info.json
           if-no-files-found: ignore
           retention-days: 7
 
   deploy:
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
     name: Publish site
-    needs: build
+    needs: [checks, build]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:

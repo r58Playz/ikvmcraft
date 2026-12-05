@@ -4,6 +4,9 @@ DOTNETFLAGS=--nodereuse:false -v n
 AOT?=true
 OPT?=false
 GRAPHICS_TESTS?=
+GRAPHICS_JOBS?=$(shell python3 -c 'import os; print(min(os.cpu_count() or 2, 4))')
+
+.PHONY: deps ikvmc-bundles graphics-native build runtime publish serve serve-publish dotnetclean ikvmclean clean
 
 statics:
 	mkdir statics
@@ -28,15 +31,19 @@ ikvmc-bundles: statics
 	unzip -q -o statics/ikvm.zip -d statics/ikvm
 	python3 build-ikvmc.py all
 
-.PHONY: graphics-native
 graphics-native: statics
-	bash -ec 'source statics/emsdk/emsdk_env.sh; export EM_FROZEN_CACHE=; export EMCC_CORES=2; python3 native/graphics/build.py --jobs 2 $(GRAPHICS_TESTS)'
+	bash -ec 'source statics/emsdk/emsdk_env.sh; export EM_FROZEN_CACHE=; export EMCC_CORES=$(GRAPHICS_JOBS); python3 native/graphics/build.py --jobs $(GRAPHICS_JOBS) $(GRAPHICS_TESTS)'
 
 deps: statics ikvmc-bundles graphics-native
 
-build: ikvmc-bundles graphics-native
-	rm -r frontend/public/{_framework,ikvm} loader/bin/Release/net11.0/publish/wwwroot/_framework || true
-#
+# Local builds prepare dependencies once. CI can call `runtime` after restoring
+# exact prepared outputs, instead of unzipping/relinking the same inputs twice.
+build: deps
+	$(MAKE) runtime
+
+runtime:
+	@test -s loader/Generated.targets -a -s statics/graphics/build-info.json || { echo "Run make deps before make runtime" >&2; exit 1; }
+	rm -rf frontend/public/_framework frontend/public/image frontend/public/graphics loader/bin/Release/net11.0/publish/wwwroot/_framework
 	EM_FROZEN_CACHE= dotnet publish loader/IkvmWasm.csproj -c Release -p:IkvmWasmEnableAot=$(AOT) -p:IkvmWasmEnableWasmOpt=$(OPT) $(DOTNETFLAGS)
 	cp -r loader/bin/Release/net11.0/publish/wwwroot/_framework frontend/public/
 	mkdir -p frontend/public/graphics
