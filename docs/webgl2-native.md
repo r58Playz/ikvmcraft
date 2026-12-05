@@ -95,9 +95,13 @@ pixels, swaps, destroys the window and checks context cleanup. Both browser
 thread and `PROXY_TO_PTHREAD` paths are tested, with GPU access forbidden in the
 document and pthread. A further core-profile pthread case checks that GLFW preserves the requested profile/forward-compatible flags and draws through desktop GLSL 3.30 without legacy APIs. Blocking WebGL2 or suppressing draws must fail.
 
-These particular binaries use **aborting wink stubs** to prove the WebGPU branch
-cannot be called. Production links real wink; the native-only suite cannot
-establish that the dual-runtime link or WebGPU gameplay remains healthy. Tests
+A standalone local build without the runtime archives uses **aborting wink
+stubs** to prove the WebGPU branch cannot be called. When the pinned `statics/`
+archives exist, as in full CI, these tests link **real wink** and its five JS
+libraries alongside WebGL2 instead. CI asserts that build identity; it cannot
+silently pass on substitute wink functions. A strong-symbol intersection check
+also rejects native collisions before the managed link. Neither native-only
+variant establishes that WebGPU gameplay remains healthy. Tests
 use real Chromium software WebGL rasterization, not mocked pixels, and do not
 predict MatePad performance. Initial local integration passed all four cases
 with Emscripten 6.0.9; the full app's SDK is not upgraded by that local compiler.
@@ -112,7 +116,7 @@ It requires all of the following:
 - WebGPU disabled in Chromium and throwing `navigator.gpu` getters in the actual
   document and .NET pthread bootstrap, with evidence those guards executed.
 - Native backend output confirming WebGL2, more than 60 presented GLFW frames,
-  and a read-only managed observation of Minecraft's actual `TitleScreen`.
+  and a read-only managed observation of Minecraft's actual `TitleScreen`, with its resource-loading overlay absent and subsequent title frames presented.
 - A non-black, varied real game canvas, no forbidden GPU accesses or page errors,
   and attached screenshot/output for investigation.
 

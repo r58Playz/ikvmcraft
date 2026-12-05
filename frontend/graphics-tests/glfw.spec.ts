@@ -1,5 +1,13 @@
 import { test, expect } from "@playwright/test";
 
+test.beforeAll(async ({ request }) => {
+	const response = await request.get("/test-info.json");
+	expect(response.ok()).toBe(true);
+	const identity = await response.json();
+	console.info("TCM_NATIVE_TEST_LINK", JSON.stringify(identity));
+	if (process.env.CI) expect(identity.wink, "CI must link real wink, not a substitute library").toBe("real");
+});
+
 for (const { variant, core } of [{ variant: "main", core: false }, { variant: "worker", core: false }, { variant: "worker", core: true }]) {
 	test(`actual GLFW routes desktop GL/GLSL 330 and presents real WebGL2 pixels on ${variant} (${core ? "core" : "compatibility"})`, async ({ page }) => {
 		const errors: string[] = [];

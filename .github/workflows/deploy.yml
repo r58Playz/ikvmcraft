@@ -108,6 +108,9 @@ jobs:
             .cache/graphics/
           key: ${{ steps.runtime-cache.outputs.cache-primary-key }}
 
+      - name: Test actual native GLFW WebGL2 integration
+        run: pnpm --dir frontend test:native-graphics
+
       - name: Build complete WebAssembly game distribution
         run: |
           set -o pipefail
@@ -115,9 +118,6 @@ jobs:
             python3 build-tools/report-ci-failure.py --title "Runtime build failed" "$RUNNER_TEMP/runtime-build.log"
             exit 1
           fi
-
-      - name: Test actual native GLFW WebGL2 integration
-        run: pnpm --dir frontend test:native-graphics
 
       - name: Render actual Minecraft without WebGPU
         shell: bash

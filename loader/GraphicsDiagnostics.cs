@@ -16,6 +16,13 @@ static partial class IkvmWasm
             var type = java.lang.Class.forName("net.minecraft.client.Minecraft", false, loader);
             var instance = type.getMethod("getInstance", Array.Empty<java.lang.Class>()).invoke(null, Array.Empty<object>());
             if (instance is null) return "not-initialized";
+            // Minecraft may assign TitleScreen while LoadingOverlay still owns
+            // every frame. Do not mistake that splash/resource-loading state
+            // for a rendered title screen.
+            var overlayField = type.getDeclaredField("overlay");
+            overlayField.setAccessible(true);
+            var overlay = overlayField.get(instance);
+            if (overlay is not null) return "overlay: " + (overlay.GetType().FullName ?? "unknown");
             var field = type.getDeclaredField("screen");
             field.setAccessible(true);
             var screen = field.get(instance);
