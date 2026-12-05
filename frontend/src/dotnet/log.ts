@@ -4,6 +4,18 @@ export type Log = {
 };
 export let loglisteners: ((log: Log) => void)[] = [];
 
+/** A launch-scoped observer must not retain finished sessions. */
+export function subscribeLogs(listener: (log: Log) => void): () => void {
+	loglisteners.push(listener);
+	let active = true;
+	return () => {
+		if (!active) return;
+		active = false;
+		const index = loglisteners.indexOf(listener);
+		if (index >= 0) loglisteners.splice(index, 1);
+	};
+}
+
 let logs: string[] = [];
 (globalThis as any).logs = logs;
 

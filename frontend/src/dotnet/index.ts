@@ -6,6 +6,8 @@ import { wispUrl } from "../net";
 import wispClientUrl from "../../node_modules/@mercuryworkshop/wisp-js/dist/wisp-client.mjs?url";
 import { opfsInvalidate } from "../opfs";
 import { fetchResource } from "./resources.js";
+import { subscribeLogs } from "./log";
+import { graphicsFailureFromLog, type GraphicsCompatibilityError } from "../graphics";
 
 // Keep the launcher usable without downloading the large runtime (and when a
 // developer is working only on the frontend). Load it only after Play.
@@ -339,44 +341,55 @@ export async function initDotnet(canvas: HTMLCanvasElement) {
 }
 
 export async function play(version: string, authInfo: MinecraftAuthInfo) {
-	let mod = (globalThis as any).wasm.Module;
+	const mod = (globalThis as any).wasm.Module;
+	let active = true;
+	let graphicsFailure: GraphicsCompatibilityError | undefined;
+	// Keep one classified failure, not a second copy of the (large) startup
+	// log. A late native request can still fail after the preflight succeeded.
+	const unsubscribe = subscribeLogs(({ log }) => { graphicsFailure ??= graphicsFailureFromLog(log); });
 	// O(1) counters (loader/Emscripten.c): native = malloc in use minus the GC's blocks, gc heap = those blocks
 	// (shown after the committed number below), heap = the sbrk break (what hits the 4 GiB; the wasm length grows
 	// ahead of it)
-	setInterval(() => {
+	const memoryTimer = setInterval(() => {
 		dotnetState.wasmMemory = mod._ikvm_wasm_memory_mb();
 		dotnetState.nativeMemory = mod._ikvm_native_used_mb();
 		dotnetState.gcHeapMemory = mod._ikvm_gc_heap_mb();
 		dotnetState.heapMemory = mod._ikvm_heap_top_mb();
 	}, 5000);
 
-	exports.IkvmWasm.WatchMemoryUsage(5000, (live: number) => {
-		dotnetState.gcMemory = live;
-		return false;
-	});
-
-	let framecounts = [];
+	const framecounts: number[] = [];
 	let lastframecount = 0;
-	setInterval(() => {
-		let framecount = (
-			globalThis as any
-		).wasm.Module._emscripten_glfw3_get_frame_count();
+	const fpsTimer = setInterval(() => {
+		const framecount = mod._emscripten_glfw3_get_frame_count();
 		dotnetState.fps = framecount - lastframecount;
 		framecounts.push(dotnetState.fps);
 		lastframecount = framecount;
-
 		if (framecounts.length > 10) framecounts.shift();
-
-		dotnetState.fpsAvg =
-			framecounts.reduce((acc, x) => acc + x, 0) / framecounts.length;
+		dotnetState.fpsAvg = framecounts.reduce((acc, x) => acc + x, 0) / framecounts.length;
 	}, 1000);
 
-	if (new URLSearchParams(location.search).has("bench")) {
-		console.debug(`Run ${benchJar}...`);
-		await exports.IkvmWasm.RunJar(`/libsdl/${benchJar}`);
-	} else {
-		console.debug("Run...");
-		await exports.IkvmWasm.Run(version, authInfo.playerName, authInfo.uuid, authInfo.accessToken, authInfo.userType);
+	try {
+		exports.IkvmWasm.WatchMemoryUsage(5000, (live: number) => {
+			if (!active) return true;
+			dotnetState.gcMemory = live;
+			return false;
+		});
+		if (new URLSearchParams(location.search).has("bench")) {
+			console.debug(`Run ${benchJar}...`);
+			await exports.IkvmWasm.RunJar(`/libsdl/${benchJar}`);
+		} else {
+			console.debug("Run...");
+			await exports.IkvmWasm.Run(version, authInfo.playerName, authInfo.uuid, authInfo.accessToken, authInfo.userType);
+		}
+		console.debug("Exited");
+		// Minecraft handles WindowInitFailed itself and returns without a .NET
+		// exception. Don't present that as a successfully closed game session.
+		if (graphicsFailure) throw graphicsFailure;
+	} finally {
+		active = false;
+		clearInterval(memoryTimer);
+		clearInterval(fpsTimer);
+		unsubscribe();
+		dotnetState.fps = dotnetState.fpsAvg = 0;
 	}
-	console.debug("Exited");
 }

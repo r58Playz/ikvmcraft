@@ -1,8 +1,10 @@
 import { test, expect, type Page, type BrowserContext } from "@playwright/test";
+import { cacheMinecraft, mockWebGpu, runtimeStub } from "./support";
 
 const versions = ["26.2", "1.21.4", "1.16.5", "1.13", "1.12.2", "1.8.9", "1.0"];
 const errors = new WeakMap<BrowserContext, string[]>();
 test.beforeEach(async ({ page, context }) => {
+	await mockWebGpu(context);
 	errors.set(context, []);
 	const track = (page: Page) => page.on("pageerror", error => errors.get(context)!.push(error.message));
 	track(page); context.on("page", track);
@@ -92,40 +94,10 @@ test("mobile navigation has labels and no horizontal overflow", async ({ page })
 	expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
 
-// Stub only the runtime boundary, not the launcher's install verification or
-// profile handling. The full WASM runtime is built separately by make build.
-const runtimeStub = `
-const Module = { FS: {}, _emscripten_glfw3_get_frame_count: () => 0,
-  _ikvm_wasm_memory_mb: () => 0, _ikvm_native_used_mb: () => 0,
-  _ikvm_gc_heap_mb: () => 0, _ikvm_heap_top_mb: () => 0 };
-const api = { PreInit: async () => {}, WatchMemoryUsage: () => {},
-  Run: (...args) => { window.__launchArgs = args; return new Promise(() => {}); } };
-export const dotnet = { instance: { config: { resources: {} } },
-  withConfig() { return this; }, withModuleConfig() { return this; },
-  withResourceLoader() { return this; }, withEnvironmentVariable() { return this; },
-  withRuntimeOptions() { return this; }, async create() { return { Module,
-    getConfig: () => ({ mainAssemblyName: 'test' }), getAssemblyExports: async () => ({ IkvmWasm: api }),
-    runMain: async () => {} }; } };
-`;
-
 test("cached offline launch passes only the custom name and a zero token to the runtime", async ({ page, context }) => {
-	await context.route("**/_framework/dotnet.js*", route => route.fulfill({ contentType: "application/javascript", body: runtimeStub }));
+	await context.route("**/_framework/dotnet.js*", route => route.fulfill({ contentType: "application/javascript", body: runtimeStub() }));
 	await page.goto("/");
-	await page.evaluate(async () => {
-		const root = await navigator.storage.getDirectory();
-		const mc = await root.getDirectoryHandle("ikvmcraft", { create: true });
-		const versions = await mc.getDirectoryHandle("versions", { create: true });
-		const version = await versions.getDirectoryHandle("26.2", { create: true });
-		async function write(dir: FileSystemDirectoryHandle, name: string, data: string | Uint8Array) {
-			const writable = await (await dir.getFileHandle(name, { create: true })).createWritable();
-			await writable.write(data); await writable.close();
-		}
-		await write(version, "version.json", JSON.stringify({ id: "26.2", libraries: [], downloads: { client: { url: "unused", size: 22 } }, assetIndex: { id: "test", url: "unused" } }));
-		const jar = new Uint8Array(22); jar.set([80, 75, 5, 6]);
-		await write(version, "client.jar", jar);
-		const indexes = await (await mc.getDirectoryHandle("assets", { create: true })).getDirectoryHandle("indexes", { create: true });
-		await write(indexes, "test.json", '{"objects":{}}');
-	});
+	await cacheMinecraft(page);
 	await page.getByRole("button", { name: "Player profile", exact: true }).click();
 	await page.getByLabel("Player name", { exact: true }).fill("LocalMiner");
 	await page.getByRole("button", { name: "Use offline profile" }).click();
@@ -149,7 +121,11 @@ test("missing runtime displays a helpful error and closing the popup preserves t
 	await expect(page.locator("canvas,iframe")).toHaveCount(0);
 	expect(await game.evaluate(() => window.opener === null)).toBe(true);
 	const closed = game.waitForEvent("close");
-	await game.getByRole("button", { name: "Back to launcher", exact: true }).click({ noWaitAfter: true });
+	await game.getByRole("button", { name: "Back to launcher", exact: true }).click({ noWaitAfter: true }).catch(error => {
+		// Self-closing popups can close before CDP acknowledges the click.
+		// Only accept that race if this specific game window really closed.
+		if (!game.isClosed()) throw error;
+	});
 	await closed;
 	await expect(page.getByRole("button", { name: "Play offline", exact: true })).toBeEnabled();
 });

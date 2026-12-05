@@ -8,6 +8,7 @@ import {
 	isFabricSupportedFor, launchVersionId, type MinecraftVersionInfo,
 } from "./versions";
 import { createOfflineProfile, offlineNameError, type LauncherSettings } from "./profile";
+import { requireWebGpuAdapter } from "./graphics";
 import { OpfsExplorer } from "./fs";
 import { Brand, MicrosoftMark } from "./ui/Brand";
 import { Button, Icon } from "./ui/Button";
@@ -44,6 +45,7 @@ type AuthState =
 	| { type: "error"; error: string };
 type Page = "play" | "versions";
 type VersionFilter = "all" | "modern" | "legacy" | "installed";
+type GraphicsState = { status: "checking" } | { status: "available" } | { status: "unavailable"; message: string };
 
 export function Launcher(this: FC<
 	{ settings: Stateful<LauncherSettings>; play: (info: MinecraftAuthInfo) => void },
@@ -51,7 +53,7 @@ export function Launcher(this: FC<
 		page: Page; fsOpen: boolean; accountOpen: boolean; aboutOpen: boolean;
 		authState: AuthState; versions: MinecraftVersionInfo[]; fabricVersions: string[];
 		installed: string[]; query: string; filter: VersionFilter; refreshing: boolean;
-		storageText: string; supported: boolean; notice: string; online: boolean;
+		storageText: string; storageSupported: boolean; notice: string; online: boolean; graphics: GraphicsState;
 	}
 >) {
 	const settings = this.settings;
@@ -69,12 +71,22 @@ export function Launcher(this: FC<
 	this.storageText = "Stored on this device";
 	this.notice = "";
 	this.online = navigator.onLine;
-	this.supported = !!navigator.storage?.getDirectory && globalThis.crossOriginIsolated
-		&& "SharedArrayBuffer" in globalThis && "gpu" in navigator;
+	// Pages isolates the game popup, not this lightweight launcher document.
+	this.storageSupported = !!navigator.storage?.getDirectory;
+	this.graphics = { status: "checking" } as GraphicsState;
 	let authAttempt = 0;
 	let refreshing = false;
 
 	const describeError = (error: unknown) => error instanceof Error ? error.message : String(error);
+	const checkGraphics = async () => {
+		this.graphics = { status: "checking" };
+		try {
+			await requireWebGpuAdapter();
+			this.graphics = { status: "available" };
+		} catch (error) {
+			this.graphics = { status: "unavailable", message: describeError(error) };
+		}
+	};
 	const readStorage = async () => {
 		this.installed = await listInstalledVersions();
 		try {
@@ -141,6 +153,9 @@ export function Launcher(this: FC<
 	};
 	const launch = () => {
 		this.notice = "";
+		if (this.graphics.status !== "available") return;
+		// Remain synchronous: awaiting the GPU check in this click handler
+		// would lose user activation and let browsers block the game popup.
 		try {
 			if (settings.accountMode === "offline") this.play(createOfflineProfile(settings.offlineName));
 			else if (this.authState.type === "done") this.play({ playerName: this.authState.name, uuid: this.authState.uuid, accessToken: this.authState.token, userType: "msa" });
@@ -152,10 +167,11 @@ export function Launcher(this: FC<
 	const legacy = use(settings.version).map(isLegacyMinecraftVersion);
 	const playerName = use(settings.accountMode, settings.offlineName, this.authState)
 		.map(([mode, name, auth]) => mode === "offline" ? name.trim() || "Local player" : auth.type === "done" ? auth.name : "Not signed in");
-	const canPlay = use(settings.accountMode, settings.offlineName, this.authState)
-		.map(([mode, name, auth]) => mode === "offline" ? !offlineNameError(name) : auth.type === "done");
+	const canPlay = use(settings.accountMode, settings.offlineName, this.authState, this.graphics)
+		.map(([mode, name, auth, graphics]) => graphics.status === "available" && (mode === "offline" ? !offlineNameError(name) : auth.type === "done"));
 
 	this.cx.mount = () => {
+		void checkGraphics();
 		void readStorage();
 		void refreshVersions();
 		void resumeSession();
@@ -217,6 +233,10 @@ export function Launcher(this: FC<
 		<main class="main-content">
 			<header class="topbar"><div class="breadcrumb">Launcher <span>/</span> <strong>{use(this.page).map(p => p === "play" ? "Let’s play" : "Version library")}</strong></div><div class="topbar-end"><span class="browser-label"><span class="status-dot" />Web edition</span><button type="button" class="account-chip" on:click={() => { this.accountOpen = true; }}><Icon icon={iconPerson} /><span>{playerName}</span><Icon class="chip-arrow" icon={iconArrow} /></button></div></header>
 			<div class="content-wrap">
+				{use(this.graphics).map(graphics => graphics.status === "available" ? null
+					: graphics.status === "checking"
+						? <div class="compat-notice graphics-notice" role="status"><Icon icon={iconInfo} /><span>Checking WebGPU graphics…</span></div>
+						: <div class="compat-notice graphics-notice" role="alert"><Icon icon={iconWarning} /><div><p>{graphics.message}</p><Button on:click={() => void checkGraphics()}>Check graphics again</Button></div></div>)}
 				{use(this.page).map(page => page === "play" ? <div class="play-page">
 					<div class="page-heading"><div><p class="eyebrow">A LITTLE ESCAPE, A BIG ADVENTURE</p><h1>Make yourself at home.</h1><p>Pick a version. Find your people. Build something that’s yours.</p></div><span class="edition-label"><span class="status-dot" />JAVA EDITION</span></div>
 					<section class="hero" aria-label="Minecraft Java Edition">
@@ -253,7 +273,7 @@ export function Launcher(this: FC<
 					})}</div>
 				</section>)}
 				{use(this.notice).map(notice => notice ? <div class="error-banner" role="alert">{notice}</div> : null)}
-				{use(this.supported).map(supported => !supported ? <div class="compat-notice"><Icon icon={iconInfo} /><span>Gameplay needs a current desktop browser with WebGPU and browser storage.</span></div> : null)}
+				{use(this.storageSupported).map(supported => !supported ? <div class="compat-notice"><Icon icon={iconInfo} /><span>This browser cannot provide persistent game storage. Allow site storage or try a supported browser.</span></div> : null)}
 				{use(this.online).map(online => !online ? <div class="compat-notice"><Icon icon={iconWifiOff} /><span>You’re offline. Previously downloaded game files can be used; new downloads need internet.</span></div> : null)}
 				<footer class="page-footer"><span><span class="status-dot" />{use(this.storageText)}</span><span>Made for the joy of building.<span class="footer-divider">/</span><button type="button" on:click={() => { this.aboutOpen = true; }}>TCMCraft · Open source</button></span></footer>
 				<p class="legal-line">NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR MICROSOFT.</p>
@@ -375,6 +395,11 @@ Launcher.style = css`
 	.legal-line { margin: 20px 0 0; color: #637468; font-size: 6px; letter-spacing: 0.06em; text-align: center; line-height: 1.7; }
 	.compat-notice, .error-banner { display: flex; align-items: center; gap: 9px; border: 1px solid var(--border); border-radius: 6px; padding: 12px 14px; font-size: 10px; line-height: 1.6; color: var(--fg5); margin-top: 20px; }
 	.compat-notice :global(svg) { flex: none; width: 16px; height: 16px; }
+	.graphics-notice { align-items: flex-start; margin: 0 0 24px; font-size: 12px; }
+	.graphics-notice > div { min-width: 0; }
+	.graphics-notice p { margin: 0 0 12px; overflow-wrap: anywhere; }
+	.graphics-notice :global(svg) { margin-top: 2px; }
+	.graphics-notice :global(button) { font-size: 11px; border-radius: 6px; }
 	.error-banner { color: var(--error); }
 	.library-toolbar { display: flex; align-items: center; gap: 18px; margin-bottom: 20px; flex-wrap: wrap; }
 	.search-field { display: flex; align-items: center; gap: 10px; flex: 1; min-width: 200px; border: 1px solid var(--border-strong); border-radius: 7px; padding: 0 12px; color: var(--fg5); background: var(--surface1); }
