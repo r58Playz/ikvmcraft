@@ -40,7 +40,8 @@
 		<!-- MAXIMUM_MEMORY is 65535 wasm pages -->
 		<EmccExtraLDFlags>-sWASMFS -sMAXIMUM_MEMORY=4294901760 -sSTACK_SIZE=1MB -sDEFAULT_PTHREAD_STACK_SIZE=1MB -sMALLOC=dlmalloc -sOFFSCREENCANVAS_SUPPORT</EmccExtraLDFlags>
 		<EmccExtraLDFlags>$(EmccExtraLDFlags) -sMIN_FIREFOX_VERSION=2147483647 -sMIN_SAFARI_VERSION=2147483647 -sSUPPORT_LONGJMP=wasm</EmccExtraLDFlags>
-		<EmccExtraLDFlags>$(EmccExtraLDFlags) --js-library $(MSBuildProjectDirectory)/../statics/lib_emscripten_glfw3.js -Wl,--export=__stack_pointer</EmccExtraLDFlags>
+		<!-- SDL3 (ikvm-wasm's patch: GL and Vulkan on wink) needs no JS library of its own; GLFW runs on it (Minecraft <= 26.2) -->
+		<EmccExtraLDFlags>$(EmccExtraLDFlags) -Wl,--export=__stack_pointer</EmccExtraLDFlags>
 		<!-- the TCP transport behind WasmFS's sockets (emsdk.12): Wisp, on the network pthread -->
 		<EmccExtraLDFlags>$(EmccExtraLDFlags) --pre-js $(MSBuildProjectDirectory)/wasmfs-wisp-transport.js</EmccExtraLDFlags>
 		<!-- wink -->
@@ -173,6 +174,11 @@
 		<NativeFileReference Include="..\statics\liblwjgl3.a" />
 		<NativeFileReference Include="..\statics\libffi.a" />
 		<NativeFileReference Include="..\statics\liblwjgl_stb.a" />
+		<!-- Minecraft's Vulkan path (26.2 once a Vulkan loader resolves) and every 26.3 shader: LWJGL's VMA JNI, and the
+		     shaderc and SPIRV-Cross its function-pointer bindings call -->
+		<NativeFileReference Include="..\statics\liblwjgl_vma.a" />
+		<NativeFileReference Include="..\statics\libshaderc.a" />
+		<NativeFileReference Include="..\statics\libspirv-cross.a" />
 		<NativeFileReference Include="..\statics\libopenal.a" />
 
 		<!-- trick mono wasm into letting the load through -->

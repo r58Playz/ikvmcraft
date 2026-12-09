@@ -104,6 +104,14 @@ static partial class IkvmWasm
             File.WriteAllText("/tmp/lwjgl/libopenal.so", "");
             File.WriteAllText("/tmp/lwjgl/libfreetype.so", "");
             File.WriteAllText("/tmp/lwjgl/libGL.so.1", "");
+            // LWJGL's Library.loadSystem looks for a JNI library's file before it loads it (VMA's JNI); the rest resolve
+            // in statics.c too, a placeholder keeping each on the same path. Minecraft 26.2 loads vma, shaderc and spvc
+            // once VK.create() finds libvulkan.so.1; 26.3 windows through SDL3 and compiles every shader with shaderc.
+            File.WriteAllText("/tmp/lwjgl/liblwjgl_vma.so", "");
+            File.WriteAllText("/tmp/lwjgl/libshaderc.so", "");
+            File.WriteAllText("/tmp/lwjgl/libspirv-cross.so", "");
+            File.WriteAllText("/tmp/lwjgl/libSDL3.so", "");
+            File.WriteAllText("/tmp/lwjgl/libvulkan.so.1", "");
 
             File.WriteAllText("/ikvm.properties", "ikvm.home=/ikvm");
 

@@ -96,7 +96,7 @@ export async function provisionOpfsFile(
  *   ?wj.overrides={"vcall_ways":1}         JSON blob of short wasm_jit knob names
  *   ?wj.vcall_ways=1                       one short knob per param -> MONO_WASM_JIT_VCALL_WAYS
  *   ?wj.MONO_GC_PARAMS=nursery-size=4m     a name already carrying an env prefix (MONO_ IKVM_ DOTNET_ WINK_ GEX_ MESA_
- *                                          GALLIUM_ NIR_ GLFW_) passes through as-is
+ *                                          GALLIUM_ NIR_ GLFW_ SDL_) passes through as-is
  *   ?ro.jiterpreter-aot-table-size=3072    replaces the matching --<name>=<value> runtime option
  *   ?ro.no-jiterpreter-traces-enabled      valueless -> appends the bare --<name> flag
  *
@@ -128,6 +128,14 @@ function applyRuntimeOptionOverrides(options: string[]) {
 		else options.push(flag);
 		console.log(`[harness] runtime option: ${flag}`);
 	}
+}
+
+// Frames presented so far: SDL3's counter (GL swaps and Vulkan presents alike), or emscripten-glfw's on a build that
+// still links it.
+export function presentedFrames(Module: any): number {
+	if (typeof Module?._SDL_Emscripten_GetFrameCount === "function") return Module._SDL_Emscripten_GetFrameCount() >>> 0;
+	if (typeof Module?._emscripten_glfw3_get_frame_count === "function") return Module._emscripten_glfw3_get_frame_count();
+	return 0;
 }
 
 export async function initDotnet(canvas: HTMLCanvasElement) {
@@ -246,10 +254,10 @@ export async function initDotnet(canvas: HTMLCanvasElement) {
 
 	// ?wj.<NAME>=<value>. A name that already carries an env prefix is passed straight through (so
 	// MONO_GC_PARAMS / IKVM_* are reachable too, mesa-wink's GEX_WGPU_* / MESA_* switches, and the GLFW port's
-	// GLFW_* (GLFW_NOW_CACHE), which read the same C environment); anything else is a short wasm_jit knob.
+	// GLFW_* (GLFW_NOW_CACHE) and SDL's SDL_* hints, which read the same C environment); anything else is a short wasm_jit knob.
 	const passthroughEnv: [string, string][] = [];
 	for (const [name, val] of queryOverrides("wj.")) {
-		if (/^(MONO|IKVM|DOTNET|WINK|GEX|MESA|GALLIUM|NIR|GLFW)_/i.test(name))
+		if (/^(MONO|IKVM|DOTNET|WINK|GEX|MESA|GALLIUM|NIR|GLFW|SDL)_/i.test(name))
 			passthroughEnv.push([name.toUpperCase(), val]);
 		else overrides[name.toLowerCase()] = val;
 	}
@@ -278,15 +286,11 @@ export async function initDotnet(canvas: HTMLCanvasElement) {
 
 	let Module = runtime.Module as any;
 
+	// SDL3 (ikvm-wasm's patch) finds the canvas as #canvas and follows its CSS size through a ResizeObserver, so the page
+	// has nothing to do when the window appears (emscripten-glfw needed glfwMakeCanvasResizable after the first frame).
 	Module.canvas = canvas;
-	Module.glfwOnWindowCreated = (window: any) => {
-		const initialFrame = Module._emscripten_glfw3_get_frame_count();
-		const timer = setInterval(() => {
-			if (Module._emscripten_glfw3_get_frame_count() <= initialFrame) return;
-
-			clearInterval(timer);
-			Module.glfwMakeCanvasResizable(window, ".canvas");
-		}, 50);
+	Module.sdlOnWindowCreated = (id: number, element: Element | null) => {
+		console.log(`[ikvmcraft] SDL window ${id} created on ${element ? "#" + element.id : "no element"}`);
 	};
 
 	(globalThis as any).wasm = {
@@ -344,9 +348,7 @@ export async function play(version: string, authInfo: MinecraftAuthInfo) {
 	let framecounts = [];
 	let lastframecount = 0;
 	setInterval(() => {
-		let framecount = (
-			globalThis as any
-		).wasm.Module._emscripten_glfw3_get_frame_count();
+		let framecount = presentedFrames((globalThis as any).wasm.Module);
 		dotnetState.fps = framecount - lastframecount;
 		framecounts.push(dotnetState.fps);
 		lastframecount = framecount;

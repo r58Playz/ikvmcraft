@@ -90,8 +90,9 @@ const BENCH_BAILOUTS: [string, number][] = [
 	["Branch", 4], ["BackwardBranch", 5], ["Return", 14], ["Call", 15], ["AllocFailed", 17],
 ];
 const benchFrameCount = (): number => {
-	const f = (globalThis as any).wasm?.Module?._emscripten_glfw3_get_frame_count;
-	return typeof f === "function" ? f() : NaN;
+	const M = (globalThis as any).wasm?.Module;
+	const f = M?._SDL_Emscripten_GetFrameCount ?? M?._emscripten_glfw3_get_frame_count;
+	return typeof f === "function" ? f() >>> 0 : NaN;
 };
 const benchBailout = (reason: number): number => {
 	const f = (globalThis as any).wasm?.Module?._mono_jiterp_get_trace_bailout_count;
@@ -561,7 +562,7 @@ export async function benchMeasure(durationMs = 60000, walk = false): Promise<vo
 	if (Number.isFinite(frames) && frames > 0)
 		out.push(`frames ${frames}   fps ${(frames / (wall / 1000)).toFixed(1)}   ms/frame ${(wall / frames).toFixed(2)}`);
 	else
-		out.push(`frames: unavailable — rebuild emscripten-glfw with the frame-counter patch (Module._emscripten_glfw3_get_frame_count missing)`);
+		out.push(`frames: unavailable — neither SDL_Emscripten_GetFrameCount (SDL3) nor _emscripten_glfw3_get_frame_count (emscripten-glfw) is exported`);
 
 	if (Number.isFinite(b0[0])) {
 		out.push(`bailouts over window (Δtotal / per-frame):`);
