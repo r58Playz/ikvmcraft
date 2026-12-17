@@ -17,7 +17,7 @@ NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR 
 
 ## building
 
-1. download dotnet 11, a jdk, and potentially also mono. be on linux.
+1. download dotnet 11, a jdk, and potentially also mono. be on linux (x64 or arm64)
 2. run `dotnet workload restore` in `loader` folder (with `sudo` if dotnet is a system-wide install)
 3. run `make build` in this folder to build
 4. run `make serve` to serve a DEVELOPMENT version that SHOULD NOT BE HOSTED PUBLICLY.

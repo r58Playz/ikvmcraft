@@ -291,6 +291,8 @@ Runner.style = css`
 
 		display: grid;
 		grid-template-areas: "canvas";
+		grid-template-rows: minmax(0, 1fr);
+		grid-template-columns: minmax(0, 1fr);
 		isolation: isolate;
 	}
 	.canvas > * {

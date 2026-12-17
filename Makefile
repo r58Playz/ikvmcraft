@@ -1,15 +1,22 @@
-STATICS_RELEASE=32f4535b-2cfd-44fb-b7e6-386f804baf18
-IKVM_RELEASE=ee6e3487-d391-4d5a-ba6f-35beb606b4c9
+STATICS_RELEASE=f0d239cc-b5b4-407d-b292-e405e1fa742f
+IKVM_RELEASE=bf445431-a441-4f9c-b485-e92bce5b275c
+# host-native build tools (emsdk, mono-aot-cross, ikvmc): x64 artifacts have no suffix
+HOST_ARCH:=$(shell uname -m)
+ifneq ($(filter aarch64 arm64,$(HOST_ARCH)),)
+HOST_SUFFIX?=-linux-arm64
+else
+HOST_SUFFIX?=
+endif
 DOTNETFLAGS=--nodereuse:false -v n
 AOT?=true
 OPT?=false
 
 statics:
 	mkdir statics
-	wget https://github.com/r58Playz/FNA-WASM-Build/releases/download/$(STATICS_RELEASE)/dotnet-jit.zip -O statics/dotnet.zip
-	wget https://github.com/r58Playz/FNA-WASM-Build/releases/download/$(STATICS_RELEASE)/emsdk.zip -O statics/emsdk.zip
+	wget https://github.com/r58Playz/FNA-WASM-Build/releases/download/$(STATICS_RELEASE)/dotnet-jit$(HOST_SUFFIX).zip -O statics/dotnet.zip
+	wget https://github.com/r58Playz/FNA-WASM-Build/releases/download/$(STATICS_RELEASE)/emsdk$(HOST_SUFFIX).zip -O statics/emsdk.zip
 	wget https://github.com/r58Playz/FNA-WASM-Build/releases/download/$(STATICS_RELEASE)/libopenal.a -O statics/libopenal.a
-	wget https://github.com/r58Playz/IKVM-WASM-Build/releases/download/$(IKVM_RELEASE)/ikvm-wasm-bundle.zip -O statics/ikvm.zip
+	wget https://github.com/r58Playz/IKVM-WASM-Build/releases/download/$(IKVM_RELEASE)/ikvm-wasm-bundle$(HOST_SUFFIX).zip -O statics/ikvm.zip
 	wget https://github.com/r58Playz/IKVM-WASM-Build/releases/download/$(IKVM_RELEASE)/libSDL3-mt.a -O statics/SDL3.a
 	wget https://github.com/r58Playz/IKVM-WASM-Build/releases/download/$(IKVM_RELEASE)/libglfw3-sdl3-mt.a -O statics/libglfw3.a
 	wget https://github.com/r58Playz/IKVM-WASM-Build/releases/download/$(IKVM_RELEASE)/libwink-mt.a -O statics/libwink.a
