@@ -1,6 +1,5 @@
 STATICS_RELEASE=f0d239cc-b5b4-407d-b292-e405e1fa742f
-IKVM_RELEASE=bf445431-a441-4f9c-b485-e92bce5b275c
-# host-native build tools (emsdk, mono-aot-cross, ikvmc): x64 artifacts have no suffix
+IKVM_RELEASE=ed7e19ec-9281-4587-b4f8-3ad65e8f11da
 HOST_ARCH:=$(shell uname -m)
 ifneq ($(filter aarch64 arm64,$(HOST_ARCH)),)
 HOST_SUFFIX?=-linux-arm64
@@ -13,23 +12,23 @@ OPT?=false
 
 statics:
 	mkdir statics
-	wget https://github.com/r58Playz/FNA-WASM-Build/releases/download/$(STATICS_RELEASE)/dotnet-jit$(HOST_SUFFIX).zip -O statics/dotnet.zip
-	wget https://github.com/r58Playz/FNA-WASM-Build/releases/download/$(STATICS_RELEASE)/emsdk$(HOST_SUFFIX).zip -O statics/emsdk.zip
-	wget https://github.com/r58Playz/FNA-WASM-Build/releases/download/$(STATICS_RELEASE)/libopenal.a -O statics/libopenal.a
-	wget https://github.com/r58Playz/IKVM-WASM-Build/releases/download/$(IKVM_RELEASE)/ikvm-wasm-bundle$(HOST_SUFFIX).zip -O statics/ikvm.zip
-	wget https://github.com/r58Playz/IKVM-WASM-Build/releases/download/$(IKVM_RELEASE)/libSDL3-mt.a -O statics/SDL3.a
-	wget https://github.com/r58Playz/IKVM-WASM-Build/releases/download/$(IKVM_RELEASE)/libglfw3-sdl3-mt.a -O statics/libglfw3.a
-	wget https://github.com/r58Playz/IKVM-WASM-Build/releases/download/$(IKVM_RELEASE)/libwink-mt.a -O statics/libwink.a
-	wget https://github.com/r58Playz/IKVM-WASM-Build/releases/download/$(IKVM_RELEASE)/libwink_webgpu-mt.a -O statics/libwink_webgpu.a
-	wget https://github.com/r58Playz/IKVM-WASM-Build/releases/download/$(IKVM_RELEASE)/libwink_tint-mt.a -O statics/libwink_tint.a
-	wget https://github.com/r58Playz/IKVM-WASM-Build/releases/download/$(IKVM_RELEASE)/wink-js-mt.zip -O statics/wink-js.zip
-	wget https://github.com/r58Playz/IKVM-WASM-Build/releases/download/$(IKVM_RELEASE)/lwjgl3-mt.jar -O statics/lwjgl3.jar
-	wget https://github.com/r58Playz/IKVM-WASM-Build/releases/download/$(IKVM_RELEASE)/liblwjgl3-mt.a -O statics/liblwjgl3.a
-	wget https://github.com/r58Playz/IKVM-WASM-Build/releases/download/$(IKVM_RELEASE)/liblwjgl_stb-mt.a -O statics/liblwjgl_stb.a
-	wget https://github.com/r58Playz/IKVM-WASM-Build/releases/download/$(IKVM_RELEASE)/liblwjgl_vma-mt.a -O statics/liblwjgl_vma.a
-	wget https://github.com/r58Playz/IKVM-WASM-Build/releases/download/$(IKVM_RELEASE)/libshaderc-mt.a -O statics/libshaderc.a
-	wget https://github.com/r58Playz/IKVM-WASM-Build/releases/download/$(IKVM_RELEASE)/libspirv-cross-mt.a -O statics/libspirv-cross.a
-	wget https://github.com/r58Playz/IKVM-WASM-Build/releases/download/$(IKVM_RELEASE)/libffi-mt.a -O statics/libffi.a
+	curl -fL https://github.com/r58Playz/FNA-WASM-Build/releases/download/$(STATICS_RELEASE)/dotnet-jit$(HOST_SUFFIX).zip -o statics/dotnet.zip
+	curl -fL https://github.com/r58Playz/FNA-WASM-Build/releases/download/$(STATICS_RELEASE)/emsdk$(HOST_SUFFIX).zip -o statics/emsdk.zip
+	curl -fL https://github.com/r58Playz/FNA-WASM-Build/releases/download/$(STATICS_RELEASE)/libopenal.a -o statics/libopenal.a
+	curl -fL https://github.com/r58Playz/IKVM-WASM-Build/releases/download/$(IKVM_RELEASE)/ikvm-wasm-bundle$(HOST_SUFFIX).zip -o statics/ikvm.zip
+	curl -fL https://github.com/r58Playz/IKVM-WASM-Build/releases/download/$(IKVM_RELEASE)/libSDL3-mt.a -o statics/SDL3.a
+	curl -fL https://github.com/r58Playz/IKVM-WASM-Build/releases/download/$(IKVM_RELEASE)/libglfw3-sdl3-mt.a -o statics/libglfw3.a
+	curl -fL https://github.com/r58Playz/IKVM-WASM-Build/releases/download/$(IKVM_RELEASE)/libwink-mt.a -o statics/libwink.a
+	curl -fL https://github.com/r58Playz/IKVM-WASM-Build/releases/download/$(IKVM_RELEASE)/libwink_webgpu-mt.a -o statics/libwink_webgpu.a
+	curl -fL https://github.com/r58Playz/IKVM-WASM-Build/releases/download/$(IKVM_RELEASE)/libwink_tint-mt.a -o statics/libwink_tint.a
+	curl -fL https://github.com/r58Playz/IKVM-WASM-Build/releases/download/$(IKVM_RELEASE)/wink-js-mt.zip -o statics/wink-js.zip
+	curl -fL https://github.com/r58Playz/IKVM-WASM-Build/releases/download/$(IKVM_RELEASE)/lwjgl3-mt.jar -o statics/lwjgl3.jar
+	curl -fL https://github.com/r58Playz/IKVM-WASM-Build/releases/download/$(IKVM_RELEASE)/liblwjgl3-mt.a -o statics/liblwjgl3.a
+	curl -fL https://github.com/r58Playz/IKVM-WASM-Build/releases/download/$(IKVM_RELEASE)/liblwjgl_stb-mt.a -o statics/liblwjgl_stb.a
+	curl -fL https://github.com/r58Playz/IKVM-WASM-Build/releases/download/$(IKVM_RELEASE)/liblwjgl_vma-mt.a -o statics/liblwjgl_vma.a
+	curl -fL https://github.com/r58Playz/IKVM-WASM-Build/releases/download/$(IKVM_RELEASE)/libshaderc-mt.a -o statics/libshaderc.a
+	curl -fL https://github.com/r58Playz/IKVM-WASM-Build/releases/download/$(IKVM_RELEASE)/libspirv-cross-mt.a -o statics/libspirv-cross.a
+	curl -fL https://github.com/r58Playz/IKVM-WASM-Build/releases/download/$(IKVM_RELEASE)/libffi-mt.a -o statics/libffi.a
 	unzip -q -o statics/emsdk.zip -d statics/
 	unzip -q -o statics/wink-js.zip -d statics/wink-js/
 
