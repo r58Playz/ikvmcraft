@@ -173,6 +173,7 @@
 		<NativeFileReference Include="..\statics\libwink_tint.a" />
 		<NativeFileReference Include="..\statics\liblwjgl3.a" />
 		<NativeFileReference Include="..\statics\libffi.a" />
+		<NativeFileReference Include="..\statics\libjnidispatch.a" />
 		<NativeFileReference Include="..\statics\liblwjgl_stb.a" />
 		<!-- Minecraft's Vulkan path (26.2 once a Vulkan loader resolves) and every 26.3 shader: LWJGL's VMA JNI, and the
 		     shaderc and SPIRV-Cross its function-pointer bindings call -->

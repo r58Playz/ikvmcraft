@@ -26,7 +26,8 @@ internal sealed class MinecraftLaunchOptions
 	public int Width { get; init; } = 854;
 	public int Height { get; init; } = 480;
 
-	public string NativesDirectoryPath { get; init; } = "/tmp/lwjgl";
+	public string LwjglNativesDirectoryPath { get; init; } = "/tmp/lwjgl";
+	public string JnaNativesDirectoryPath { get; init; } = "/tmp/jna";
 	public string MinecraftOsName { get; init; } = "linux";
 
 	public IReadOnlyDictionary<string, bool> FeatureFlags { get; init; } = new Dictionary<string, bool>(StringComparer.Ordinal);
@@ -83,7 +84,8 @@ internal static class MinecraftLauncher
 		}
 
 		Directory.CreateDirectory(gameDirectoryPath);
-		Directory.CreateDirectory(options.NativesDirectoryPath);
+		Directory.CreateDirectory(options.LwjglNativesDirectoryPath);
+		Directory.CreateDirectory(options.JnaNativesDirectoryPath);
 
 		using var versionJson = JsonDocument.Parse(File.ReadAllText(versionJsonPath));
 		var root = versionJson.RootElement;
@@ -196,11 +198,14 @@ internal static class MinecraftLauncher
 
 		java.lang.Thread.currentThread().setContextClassLoader(loader);
 
-		SetSystemProperty("java.library.path", options.NativesDirectoryPath);
+		SetSystemProperty("java.library.path", options.LwjglNativesDirectoryPath);
 		SetSystemProperty("java.class.path", string.Join(java.io.File.pathSeparator, plan.ClassPathJars));
 		SetSystemProperty("org.lwjgl.system.allocator", "system");
-		SetSystemProperty("org.lwjgl.system.SharedLibraryExtractPath", options.NativesDirectoryPath);
-		SetSystemProperty("org.lwjgl.librarypath", options.NativesDirectoryPath);
+		SetSystemProperty("org.lwjgl.system.SharedLibraryExtractPath", options.LwjglNativesDirectoryPath);
+		SetSystemProperty("org.lwjgl.librarypath", options.LwjglNativesDirectoryPath);
+        SetSystemProperty("jna.boot.library.path", options.JnaNativesDirectoryPath);
+        SetSystemProperty("jna.nounpack", "true");
+        SetSystemProperty("jna.nosys", "true");
 
 		if (options.SystemProperties is not null)
 		{

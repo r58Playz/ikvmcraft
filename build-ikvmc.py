@@ -33,10 +33,7 @@ class Bundle:
     aot: bool = True
     always_replace: bool = False
     # Extra "group:artifact:version" coords to drop from the JIT classpath whenever this bundle is
-    # active. Use for jars that ship a *subset* of classes under this bundle's prefixes (e.g. Mojang's
-    # patchy, which bundles a patched io.netty.bootstrap.Bootstrap): leaving them on the classpath lets
-    # Knot/URLClassLoader load that one class while the rest of the package comes from the AOT bundle,
-    # which splits the runtime package and throws IllegalAccessError on package-private access.
+    # active. Use for jars that ship a *subset* of classes under this bundle's prefixes
     hide_jars: list[str] = field(default_factory=list)
 
 
@@ -64,6 +61,15 @@ BUNDLES: list[Bundle] = [
         output_dll="ikvmc_lwjgl3.dll",
         jars=["file:statics/lwjgl3.jar"],
         prefixes=["org.lwjgl."],
+        aot=False,
+        always_replace=True,
+    ),
+    Bundle(
+        name="jna",
+        output_dir="statics",
+        output_dll="ikvmc_jna.dll",
+        jars=["file:statics/jna.jar"],
+        prefixes=["com.sun.jna."],
         aot=False,
         always_replace=True,
     ),

@@ -1,5 +1,5 @@
 STATICS_RELEASE=f0d239cc-b5b4-407d-b292-e405e1fa742f
-IKVM_RELEASE=ed7e19ec-9281-4587-b4f8-3ad65e8f11da
+IKVM_RELEASE=4884ec84-f2b5-4ef6-9e47-d48440ec3d40
 HOST_ARCH:=$(shell uname -m)
 ifneq ($(filter aarch64 arm64,$(HOST_ARCH)),)
 HOST_SUFFIX?=-linux-arm64
@@ -29,6 +29,8 @@ statics:
 	curl -fL https://github.com/r58Playz/IKVM-WASM-Build/releases/download/$(IKVM_RELEASE)/libshaderc-mt.a -o statics/libshaderc.a
 	curl -fL https://github.com/r58Playz/IKVM-WASM-Build/releases/download/$(IKVM_RELEASE)/libspirv-cross-mt.a -o statics/libspirv-cross.a
 	curl -fL https://github.com/r58Playz/IKVM-WASM-Build/releases/download/$(IKVM_RELEASE)/libffi-mt.a -o statics/libffi.a
+	curl -fL https://github.com/r58Playz/IKVM-WASM-Build/releases/download/$(IKVM_RELEASE)/jna-mt.jar -o statics/jna.jar
+	curl -fL https://github.com/r58Playz/IKVM-WASM-Build/releases/download/$(IKVM_RELEASE)/libjnidispatch-mt.a -o statics/libjnidispatch.a
 	unzip -q -o statics/emsdk.zip -d statics/
 	unzip -q -o statics/wink-js.zip -d statics/wink-js/
 

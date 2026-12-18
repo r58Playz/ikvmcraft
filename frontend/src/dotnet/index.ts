@@ -308,8 +308,6 @@ export async function initDotnet(canvas: HTMLCanvasElement) {
 	await runtime.runMain();
 	const fetchbase = location.origin + location.pathname;
 	const sysProps: [string, string][] = [
-		["org.lwjgl.util.Debug", "true"],
-		["org.lwjgl.util.DebugLoader", "true"],
 		["java.awt.headless", "true"],
 		["sodium.checks.issue2561", "false"],
 	];

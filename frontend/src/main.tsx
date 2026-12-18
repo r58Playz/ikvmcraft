@@ -499,7 +499,7 @@ function Launcher(
 				You will need to own Minecraft on a Microsoft account and sign in to use
 				this port. It will download Minecraft automatically into the browser
 				filesystem before launching. The port supports all versions of Minecraft
-				from 1.13 to 26.2, with more coming soon.
+				from 1.13 to 26.4 (and hopefully newer snapshots), with more coming soon.
 			</p>
 			<p>
 				The source is available on{" "}
@@ -648,8 +648,8 @@ function App(
 		}
 	>
 ) {
-	this.version = "26.2";
-	this.fabric = "0.19.5";
+	this.version = "26.4";
+	this.fabric = "0.20.1";
 
 	let play = async (info: MinecraftAuthInfo) => {
 		this.runner = (

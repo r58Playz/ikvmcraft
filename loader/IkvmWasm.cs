@@ -71,8 +71,6 @@ static partial class IkvmWasm
             Directory.SetCurrentDirectory(GameDirectoryPath);
 
             Emscripten.MountFetch(0, fetchbase + "/image", "/ikvm");
-            // JDK 25's home: its configuration in conf/, data in lib/, and the libraries the JDK looks up by file before
-            // it loads them (they are linked into the wasm; the image has placeholders)
             Emscripten.MountFetchDir(0, "/ikvm/bin");
             foreach (var lib in new[] { "zip", "nio", "net", "management", "management_ext", "prefs", "awt", "awt_headless", "fontmanager", "mlib_image", "lcms", "javajpeg" })
                 Emscripten.MountFetchFile(0, $"/ikvm/bin/lib{lib}.so");
@@ -104,20 +102,18 @@ static partial class IkvmWasm
             File.WriteAllText("/tmp/lwjgl/libopenal.so", "");
             File.WriteAllText("/tmp/lwjgl/libfreetype.so", "");
             File.WriteAllText("/tmp/lwjgl/libGL.so.1", "");
-            // LWJGL's Library.loadSystem looks for a JNI library's file before it loads it (VMA's JNI); the rest resolve
-            // in statics.c too, a placeholder keeping each on the same path. Minecraft 26.2 loads vma, shaderc and spvc
-            // once VK.create() finds libvulkan.so.1; 26.3 windows through SDL3 and compiles every shader with shaderc.
             File.WriteAllText("/tmp/lwjgl/liblwjgl_vma.so", "");
             File.WriteAllText("/tmp/lwjgl/libshaderc.so", "");
             File.WriteAllText("/tmp/lwjgl/libspirv-cross.so", "");
             File.WriteAllText("/tmp/lwjgl/libSDL3.so", "");
             File.WriteAllText("/tmp/lwjgl/libvulkan.so.1", "");
 
+            Directory.CreateDirectory("/tmp/jna");
+            File.WriteAllText("/tmp/jna/libjnidispatch.so", "");
+            File.WriteAllText("/tmp/jna/libc.so.6", "");
+
             File.WriteAllText("/ikvm.properties", "ikvm.home=/ikvm");
 
-            // Accessing JVM.Properties.User loads IKVM and runs its module initializer before
-            // the assignment. AppContext supplies these values without initializing the JVM.
-            // Use the configured path because WasmFS getcwd drops the /libsdl mount name.
             AppContext.SetData("IKVM.Properties", "user.dir;sun.nio.fs.chdirAllowed");
             AppContext.SetData("user.dir", GameDirectoryPath);
             AppContext.SetData("sun.nio.fs.chdirAllowed", "true");
@@ -132,22 +128,18 @@ static partial class IkvmWasm
         }
     }
 
+    internal const string JnaLibraryPath = "/tmp/jna";
+
     // Keep Java type initialization out of PreInit's compilation, until the filesystem and
     // startup properties above are ready.
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
     private static void InitializeJava(string[] jars, JSObject props)
     {
-        // Also update the active properties if the JVM was initialized before PreInit.
-        // This must precede the classloader's first use of NIO.
         java.lang.System.setProperty("user.dir", GameDirectoryPath);
         java.lang.System.setProperty("sun.nio.fs.chdirAllowed", "true");
 
         var bootstrapDlls = IkvmcManifest.LoadEmbedded().AlwaysReplaceDlls();
         java.lang.Thread.currentThread().setContextClassLoader(new IkvmClassLoader(jars, bootstrapDlls, []));
-
-        java.lang.System.setProperty("org.lwjgl.system.allocator", "system");
-        java.lang.System.setProperty("org.lwjgl.system.SharedLibraryExtractPath", "/tmp/lwjgl");
-        java.lang.System.setProperty("org.lwjgl.librarypath", "/tmp/lwjgl");
         java.lang.System.setProperty("log4j2.contextSelector", "org.apache.logging.log4j.core.selector.BasicContextSelector");
 
         foreach (var prop in ConvertJSObjectToStringArray(props))
