@@ -11,7 +11,7 @@ Minecraft 1.16.5 in-game with 24 render distance
 ![Minecraft 1.16.5 in-game with BSL Medium & 12 render distance](assets/1.16.5-bsl.png)
 Minecraft 1.16.5 in-game with BSL Medium & 12 render distance
 
-Supports Minecraft 1.13-26.4 (and hopefully newer snapshhots) with Fabric 0.19-0.20 (other Fabric versions not tested but may work). Java runtime is mostly Java 25 compliant. Uses OpenGL 4.6 on top of WebGPU. Java's networking is tunneled via emscripten through a [Wisp](https://github.com/MercuryWorkshop/wisp-protocol) server (`?wisp=<url>` picks one).
+Supports Minecraft 1.14-26.4 (and hopefully newer snapshots) with Fabric Loader 0.14.0-0.20.1 (older loaders lack the Knot hook point; Quilt is not supported). Java runtime is mostly Java 25 compliant. Uses OpenGL 4.6 on top of WebGPU. Java's networking is tunneled via emscripten through a [Wisp](https://github.com/MercuryWorkshop/wisp-protocol) server (`?wisp=<url>` picks one).
 
 NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR MICROSOFT.
 

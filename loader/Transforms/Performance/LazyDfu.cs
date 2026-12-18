@@ -17,14 +17,16 @@ using org.objectweb.asm.tree;
 // and the same transform works for whatever version the version dropdown selects. We
 // simply detect which era's API is present on the class being loaded and patch that one:
 //
-//   Era 1  (MC ~1.14 – 1.17.x): `DataFixer build(Executor)` builds the DataFixerUpper and
-//           then loops submitting precompile tasks to the executor. -> cut the method short
-//           right after the DataFixerUpper is constructed (the old RemoveDfuPreload trick).
-//   Era 2  (MC ~1.18 – 1.20.4): `build(Executor)` was split into `buildUnoptimized()` and
+//   Era 1  (MC 1.14 – 1.18.2, DFU 2.x–4.x): `DataFixer build(Executor)` builds the
+//           DataFixerUpper and then loops submitting precompile tasks to the executor. -> cut the
+//           method short right after the DataFixerUpper is constructed (the old RemoveDfuPreload
+//           trick). The pattern needs `astore N; aload N`, which DFU 1.x (MC 1.13) doesn't have;
+//           1.13 is unsupported (no Fabric intermediary exists for it).
+//   Era 2  (MC 1.19 – 1.20.6, DFU 5.x–7.x): `build(Executor)` was split into `buildUnoptimized()` and
 //           `buildOptimized(Set, Executor)`; Minecraft chooses between them based on
 //           SharedConstants.enableDataFixerOptimizations(). -> rewrite buildOptimized to
 //           just delegate to buildUnoptimized(), so no caller (flag or not) can precompile.
-//   Era 3  (MC 1.20.5+): `build()` returns a Result; `Result.optimize(Set, Executor)` does
+//   Era 3  (MC 1.21+, DFU 8.x+): `build()` returns a Result; `Result.optimize(Set, Executor)` does
 //           the precompilation. -> neuter optimize() to return an already-completed future.
 //
 // Only the class that actually gets loaded is transformed, and each era's markers are

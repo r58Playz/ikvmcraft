@@ -112,10 +112,16 @@ internal partial class MojmapMappings : IMappings
 	[GeneratedRegex(@"(?<Unmapped>.*) -> (?<Mapped>.*):\n(?<Contents>    .*\n?)*")]
 	private static partial Regex Pattern { get; }
 
+	[GeneratedRegex(@"^#.*\r?\n", RegexOptions.Multiline)]
+	private static partial Regex CommentPattern { get; }
+
 	private readonly Dictionary<string, MojmapClassMapping> Classes = [];
 
 	public MojmapMappings(string contents)
 	{
+		// Mojang's mappings (1.20.2+) put `# {"fileName":...}` metadata lines directly under class
+		// headers. Remove those
+		contents = CommentPattern.Replace(contents, "");
 		foreach (Match m in Pattern.Matches(contents))
 		{
 			var unmapped = m.Groups["Unmapped"].Value;

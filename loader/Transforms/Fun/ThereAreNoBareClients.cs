@@ -2,6 +2,7 @@ using System.Linq;
 using org.objectweb.asm;
 using org.objectweb.asm.tree;
 
+// intentionally not optional, this transform is useful to see which version eras have been at least partially tested, crashing game on versions that haven't been tested
 internal class ThereAreNoBareClientsTransform(string name, ClassWriter writer) : ClassNode(Opcodes.ASM9)
 {
 	private static IClassMapping TargetClass()
@@ -20,7 +21,7 @@ internal class ThereAreNoBareClientsTransform(string name, ClassWriter writer) :
 		var errorComment = target?.GetMethod("getErrorComment", "()Ljava/lang/String;");
 
 		var build = methods.toArray().Cast<MethodNode>()
-			.FirstOrDefault(x => x.name == errorComment && x.desc == "()Ljava/lang/String;");
+			.FirstOrDefault(x => errorComment is not null && x.name == errorComment && x.desc == "()Ljava/lang/String;");
 
 		var c = new JavaCursor(build);
 		c.EmitLdc("there are no bare clients\n// this crash report is from https://github.com/r58Playz/ikvmcraft");

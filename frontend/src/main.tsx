@@ -489,7 +489,7 @@ function Launcher(
 			<Logo />
 			<p>
 				This is a port of modern Minecraft, including drop-in mods, to the
-				browser using a custom threaded .NET 10 build for WebAssembly with a
+				browser using a custom threaded .NET 11 build for WebAssembly with a
 				just-in-time compiler and a custom fork of IKVM, a JVM and
 				Bytecode-to-IL translator for .NET. It may not run well on low-end
 				devices due to Minecraft being translated to WASM fully at runtime,
@@ -499,7 +499,7 @@ function Launcher(
 				You will need to own Minecraft on a Microsoft account and sign in to use
 				this port. It will download Minecraft automatically into the browser
 				filesystem before launching. The port supports all versions of Minecraft
-				from 1.13 to 26.4 (and hopefully newer snapshots), with more coming soon.
+				from 1.14 to 26.4 (and hopefully newer snapshots), with more coming soon.
 			</p>
 			<p>
 				The source is available on{" "}
@@ -648,7 +648,7 @@ function App(
 		}
 	>
 ) {
-	this.version = "26.4";
+	this.version = "26.4.1";
 	this.fabric = "0.20.1";
 
 	let play = async (info: MinecraftAuthInfo) => {
