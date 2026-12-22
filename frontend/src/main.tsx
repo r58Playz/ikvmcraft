@@ -1,6 +1,12 @@
 import { ComponentInstance, css, FC, Stateful } from "dreamland/core";
 import "./style.css";
-import { initDotnet, play, dotnetState, MinecraftAuthInfo } from "./dotnet";
+import {
+	attachCanvas,
+	initDotnet,
+	play,
+	dotnetState,
+	MinecraftAuthInfo,
+} from "./dotnet";
 import { dumpWasmJit } from "./dotnet/jitbench";
 import {
 	downloadFabricMinecraftVersionToOpfs,
@@ -78,7 +84,8 @@ function Runner(
 		try {
 			if (!runtimeReady) {
 				this.loadState = "Initializing runtime";
-				await initDotnet(this.canvas);
+				await initDotnet();
+				attachCanvas(this.canvas);
 				runtimeReady = true;
 			}
 			this.loadState = "Verifying assets";
@@ -407,6 +414,16 @@ function Launcher(
 	let readyToPlay = use(this.authState).map(
 		(x) => import.meta.env.DEV || x.type === "done"
 	);
+
+	// Start .NET behind the launcher once the player can press Play, not for every visitor: it is a ~100 MB download.
+	// ?early=0 waits for Play. A failure is retried, and shown, when they press it.
+	if (new URLSearchParams(location.search).get("early") !== "0") {
+		const start = (ready: boolean) => {
+			if (ready) initDotnet().catch((e) => console.warn("early .NET start failed", e));
+		};
+		readyToPlay.listen(start);
+		start(readyToPlay.value);
+	}
 
 	let populateToken = async (token: Token) => {
 		try {

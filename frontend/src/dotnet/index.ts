@@ -139,7 +139,27 @@ export function presentedFrames(Module: any): number {
 	return 0;
 }
 
-export async function initDotnet(canvas: HTMLCanvasElement) {
+let started: Promise<void> | undefined;
+
+/**
+ * Starts .NET and IKVM, once: the launcher calls this as soon as Play is possible, so that they start while the player is
+ * still on the launcher, and Play waits for the same start. After a failure the next call tries again.
+ */
+export function initDotnet(): Promise<void> {
+	return (started ??= startDotnet().catch((error) => {
+		started = undefined;
+		throw error;
+	}));
+}
+
+/** The canvas the game draws to, which only exists once the game's page does. */
+export function attachCanvas(canvas: HTMLCanvasElement) {
+	const wasm = (globalThis as any).wasm;
+	wasm.Module.canvas = canvas;
+	wasm.canvas = canvas;
+}
+
+async function startDotnet() {
 	// bench.jar is on the IKVM classpath at PreInit below, so it has to be in OPFS before that. `?bench&jar=<file>` runs
 	// another jar from public/ the same way (e.g. a test jar).
 	await provisionOpfsFile(benchJar, `/${benchJar}`);
@@ -294,7 +314,6 @@ export async function initDotnet(canvas: HTMLCanvasElement) {
 
 	// SDL3 (ikvm-wasm's patch) finds the canvas as #canvas and follows its CSS size through a ResizeObserver, so the page
 	// has nothing to do when the window appears (emscripten-glfw needed glfwMakeCanvasResizable after the first frame).
-	Module.canvas = canvas;
 	Module.sdlOnWindowCreated = (id: number, element: Element | null) => {
 		console.log(`[ikvmcraft] SDL window ${id} created on ${element ? "#" + element.id : "no element"}`);
 	};
@@ -306,7 +325,6 @@ export async function initDotnet(canvas: HTMLCanvasElement) {
 		runtime,
 		config,
 		exports,
-		canvas,
 	};
 	(globalThis as any).captureJitSlotBaseline?.();
 	{
