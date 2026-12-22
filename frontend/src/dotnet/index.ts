@@ -8,6 +8,7 @@ import { opfsInvalidate } from "../opfs";
 import { fetchResource } from "./resources.js";
 import { installIdleWorkerTrim } from "./idleworkers";
 import { active as gameActive, ended, refusedImages, started as gameStarted, trustedStarts } from "./classimages";
+import { fetchMain, keepMain } from "./maincode";
 
 const wasm: ModuleAPI = await eval(`import("/_framework/dotnet.js")`);
 const benchJar = (new URLSearchParams(location.search).get("jar") ?? "bench.jar").replace(/[^\w.-]/g, "");
@@ -206,17 +207,6 @@ async function startDotnet() {
 		"0";
 	(window as any).WINK_GL_MAIN = winkGlMain;
 
-	// ?codecache=1: let V8 keep its compiled copy of the main module (codecache-sw.js)
-	const codeCache = new URLSearchParams(location.search).get("codecache") === "1";
-	if (codeCache) {
-		const controlled = new Promise<void>((done) => {
-			if (navigator.serviceWorker.controller) done();
-			else navigator.serviceWorker.addEventListener("controllerchange", () => done(), { once: true });
-		});
-		await navigator.serviceWorker.register("/codecache-sw.js");
-		await controlled;
-	}
-
 	let builder = dotnet
 		.withConfig({ pthreadPoolInitialSize: 16 })
 		.withModuleConfig({
@@ -249,13 +239,7 @@ async function startDotnet() {
 		})
 		.withResourceLoader((type: string, _name: string, defaultUri: string) => {
 			if (type !== "dotnetwasm" && type !== "assembly") return null;
-			if (type === "dotnetwasm" && codeCache) return fetch(defaultUri, { credentials: "same-origin" });
-			return fetchResource(defaultUri, { credentials: "same-origin" }).then(
-				(r) =>
-					type === "dotnetwasm" && r.ok
-						? new Response(r.body, { headers: { "Content-Type": "application/wasm" } })
-						: r
-			);
+			return type === "dotnetwasm" ? fetchMain(defaultUri) : fetchResource(defaultUri, { credentials: "same-origin" });
 		})
 		// the transport behind Java's sockets (emsdk.12's WasmFS sockets, loader/wasmfs-wisp-transport.js)
 		.withEnvironmentVariable("IKVM_WISP_URL", wispUrl())
@@ -450,7 +434,10 @@ export async function play(version: string, authInfo: MinecraftAuthInfo) {
 		dotnetState.fps = framecount - lastframecount;
 		framecounts.push(dotnetState.fps);
 		if (dotnetState.fps > 0) gameActive();
-		if (dotnetState.fps > 0 && ++drawing === 30) gameStarted();
+		if (dotnetState.fps > 0 && ++drawing === 30) {
+			gameStarted();
+			keepMain();
+		}
 		lastframecount = framecount;
 
 		if (framecounts.length > 10) framecounts.shift();
