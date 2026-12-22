@@ -6,6 +6,7 @@ import { wispUrl } from "../net";
 import wispClientUrl from "../../node_modules/@mercuryworkshop/wisp-js/dist/wisp-client.mjs?url";
 import { opfsInvalidate } from "../opfs";
 import { fetchResource } from "./resources.js";
+import { installIdleWorkerTrim } from "./idleworkers";
 
 const wasm: ModuleAPI = await eval(`import("/_framework/dotnet.js")`);
 const benchJar = (new URLSearchParams(location.search).get("jar") ?? "bench.jar").replace(/[^\w.-]/g, "");
@@ -159,7 +160,10 @@ export async function initDotnet(canvas: HTMLCanvasElement) {
 		`--jiterpreter-wasm-bytes-limit=${64 * 1024 * 1024}`,
 		`--jiterpreter-max-module-size=${64 * 1024 - 1}`,
 		`--jiterpreter-table-size=${128 * 1024}`,
-		`--jiterpreter-aot-table-size=${64 * 1024}`,
+		// Sizes the 36 interp-entry tables (jiterpreter-support.ts interp_entry_table_size): 7,424 entries at 4096. Since the
+		// lazy entry slots (R506) a 26.4.1 session asks for ~100 of them (2026-12-21, fullest bucket 29), and every entry
+		// reserved costs ~16 B of V8 heap in EVERY worker; 65536 reserved 118,784. Overflow is graceful (the C entry).
+		`--jiterpreter-aot-table-size=${4 * 1024}`,
 
 		//`--jiterpreter-stats-enabled`,
 		//`--jiterpreter-count-bailouts`,
@@ -205,7 +209,9 @@ export async function initDotnet(canvas: HTMLCanvasElement) {
 		.withEnvironmentVariable("MONO_SLEEP_ABORT_LIMIT", "20000")
 		.withEnvironmentVariable(
 			"MONO_GC_PARAMS",
-			"nursery-size=128m,tlab-size=64k,max-heap-size=3000m,default-allowance-ratio=2.0,major=marksweep-conc-par,minor=simple-par"
+			// major=marksweep-conc (one concurrent-mark worker thread, not mono_cpu_limit of them): fewer pthreads, each a
+			// whole worker isolate; no GC cost measured (2026-12-21, in game 0.9-1.0% stopped either way, n=2 a side)
+			"nursery-size=128m,tlab-size=64k,max-heap-size=3000m,default-allowance-ratio=2.0,major=marksweep-conc,minor=simple-par"
 		)
 		//.withEnvironmentVariable("MONO_GC_DEBUG", "binary-protocol=/gcproto:64m")
 		//.withEnvironmentVariable("MONO_GC_DEBUG", "print-pinning,print-gchandles")
@@ -303,6 +309,14 @@ export async function initDotnet(canvas: HTMLCanvasElement) {
 		canvas,
 	};
 	(globalThis as any).captureJitSlotBaseline?.();
+	{
+		// idleworkers.ts: terminate pthread workers left idle in the pool. wj.DOTNET_IDLE_WORKERS=<max kept> (-1 = off),
+		// wj.DOTNET_IDLE_WORKER_MS=<idle ms before termination>.
+		const q = new URLSearchParams(location.search);
+		const maxIdle = Number(q.get("wj.DOTNET_IDLE_WORKERS") ?? 2);
+		const idleMs = Number(q.get("wj.DOTNET_IDLE_WORKER_MS") ?? 20000);
+		installIdleWorkerTrim(Module.PThread, maxIdle, idleMs);
+	}
 
 	console.debug("PreInit...");
 	await runtime.runMain();
@@ -310,6 +324,9 @@ export async function initDotnet(canvas: HTMLCanvasElement) {
 	const sysProps: [string, string][] = [
 		["java.awt.headless", "true"],
 		["sodium.checks.issue2561", "false"],
+		// Netty sizes every event-loop group it is not given a size for at 2 x availableProcessors, and the game's local
+		// connection got a thread a channel (3 on 26.4.1). One is enough here: each thread is a whole worker isolate.
+		["io.netty.eventLoopThreads", "1"],
 	];
 	// ?jprop.<name>=<value>: extra Java system properties, e.g. the jbox2d bench's schedule (bench.warmup /
 	// bench.batchSteps / bench.batches, read by IkvmBenchmarkStarter; scratchpad/wj/j2d/run.mjs --schedule).

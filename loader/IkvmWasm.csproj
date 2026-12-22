@@ -51,6 +51,12 @@
 		<!-- opfs cache -->
 		<EmccExtraLDFlags>$(EmccExtraLDFlags) -Wl,--export-if-defined=wasmfs_opfs_invalidate_negative_cache -Wl,--export-if-defined=wasmfs_opfs_negative_stat</EmccExtraLDFlags>
 		<EmccExtraLDFlags>$(EmccExtraLDFlags) -gseparate-dwarf=$(MSBuildProjectDirectory)/obj/dotnet.native.debug.wasm</EmccExtraLDFlags> <!-- keep only names section, not dwarf -->
+		<!-- Binaryen's memory-packing splits the passive data segments at every zero run (23,644 segments, median 19 B), and
+		     __wasm_init_memory, the start function every pthread worker runs, then holds one memory.init / memory.fill per piece:
+		     736 KB of wasm. Run once per worker it exhausts Liftoff's tiering budget, and V8 tiers it up: 1.0 s of TurboFan and a
+		     338 MB compile zone (V8 15.9.128.73, d8 with 48 instantiations), whose PartitionAlloc address space the renderer never
+		     gives back. Unpacked, the segments stay wasm-ld's few and the function is a few dozen instructions. -->
+		<EmccExtraLDFlags>$(EmccExtraLDFlags) -sBINARYEN_EXTRA_PASSES=--skip-pass=memory-packing</EmccExtraLDFlags>
 		<EmccLinkOptimizationFlag>-O3</EmccLinkOptimizationFlag>
 		<EmccCompileOptimizationFlag>-O3</EmccCompileOptimizationFlag>
 		<EmccEnvironment>web,worker</EmccEnvironment>

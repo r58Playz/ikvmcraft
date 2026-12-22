@@ -2,6 +2,9 @@ import { css, type FC } from "dreamland/core";
 import { loglisteners, type Log } from "../dotnet/log";
 
 const BLOCK_LINES = 200;
+// The view keeps the newest MAX_BLOCKS blocks (20,000 lines). Every console line of the session, the workers' included,
+// used to stay in the DOM for the life of the page; a boot alone is ~10,000 lines.
+const MAX_BLOCKS = 100;
 
 export function LogView(this: FC<{ scrolling: boolean }>) {
 	this.cx.mount = () => {
@@ -35,6 +38,7 @@ export function LogView(this: FC<{ scrolling: boolean }>) {
 			}
 			content.append(fragment);
 			pending.length = 0;
+			while (content.childElementCount > MAX_BLOCKS) content.firstElementChild!.remove();
 		};
 
 		loglisteners.push((log) => {
