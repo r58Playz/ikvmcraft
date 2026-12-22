@@ -60,8 +60,20 @@ const proxy = Object.fromEntries(
 	]),
 );
 
+// A code unit's name has its contents' hash. The browser keeps what it compiled of one only while it need not ask for it again.
+const keepUnits = () => ({
+	name: "keep-units",
+	configureServer(server: any) {
+		server.middlewares.use((req: any, res: any, next: () => void) => {
+			if (/^\/images\/[^/?]+\.[0-9a-f]{12}\.wasm$/.test(req.url ?? ""))
+				res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
+			next();
+		});
+	},
+});
+
 export default defineConfig({
-	plugins: [basicSsl(), localWisp()],
+	plugins: [basicSsl(), localWisp(), keepUnits()],
 	build: {
 		target: "es2022",
 	},

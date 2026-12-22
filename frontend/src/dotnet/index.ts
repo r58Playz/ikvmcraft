@@ -346,6 +346,7 @@ async function startDotnet() {
 		console.log(`[harness] env override: ${name}=${val}`);
 	}
 
+	codeUnit(passthroughEnv.find(([n]) => n === "MONO_WASM_JIT_CODE_IMAGE_FILE")?.[1]);
 	runtime = await builder.create();
 
 	config = runtime.getConfig();
@@ -400,6 +401,26 @@ async function startDotnet() {
 	);
 	console.debug("dotnet initialized");
 	console.timeEnd("dotnet ");
+}
+
+/** Code compiled in an earlier start, as one module whose bytes never change (dotnet-runtime-jit's wjharness/codeunit): FILE,
+ * which the runtime reads, says what is in it. The runtime takes the module from here and gives it to every worker. The browser
+ * keeps the optimized code of a module on disk only if it was compiled straight from a response that it can keep, under the same URL. */
+function codeUnit(file: string | undefined) {
+	const name = file?.match(/([^/]+\.[0-9a-f]{12})\.bin$/)?.[1];
+	if (!name) return;
+	const page = globalThis as any;
+	const t = performance.now();
+	page.__monoCodeUnit = WebAssembly.compileStreaming(fetch(`/images/${name}.wasm`)).then(
+		(m) => {
+			console.log(`[code unit] ${name} compiled in ${(performance.now() - t).toFixed(0)} ms`);
+			return (page.__monoCodeUnit = m);
+		},
+		(e) => {
+			console.warn(`[code unit] ${name}: ${e}`);   // the runtime then compiles these methods itself
+			return (page.__monoCodeUnit = undefined);
+		}
+	);
 }
 
 export async function play(version: string, authInfo: MinecraftAuthInfo) {
