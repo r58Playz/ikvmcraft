@@ -176,6 +176,8 @@ export type VerificationMode = "exists" | "size" | "sha1";
 export interface IsMinecraftVersionDownloadedOptions {
 	opfsRootDirectory?: string;
 	verifyAssetObjects?: boolean;
+	/** Do not look at each asset object again (5,057 on 26.2) if they were all there at an earlier check of the same index. */
+	trustEarlierCheck?: boolean;
 	verification?: VerificationMode;
 	verifyClientMappings?: boolean;
 	mojangVersionManifestUrl?: string;
@@ -1165,6 +1167,22 @@ async function downloadMinecraftVersionToOpfsImpl(
 	};
 }
 
+// localStorage: the versions whose files were all there, by their asset index
+const CHECKED_STORE = "ikvmcraft-files-checked";
+
+function checkedVersions(): Record<string, string> {
+	try {
+		return JSON.parse(localStorage.getItem(CHECKED_STORE) ?? "{}");
+	} catch {
+		return {};
+	}
+}
+
+/** The next check looks at every file again: something was deleted, or a start failed. */
+export function forgetFileChecks(): void {
+	localStorage.removeItem(CHECKED_STORE);
+}
+
 export async function isMinecraftVersionDownloaded(
 	version: string,
 	options: IsMinecraftVersionDownloadedOptions = {},
@@ -1231,6 +1249,9 @@ async function isMinecraftVersionDownloadedImpl(
 		return false;
 	}
 
+	const checkedKey = `${opfsRootDirectory}/${resolvedVersion}`;
+	const checkedBefore = options.trustEarlierCheck === true && checkedVersions()[checkedKey] === assetIndexDownload.sha1;
+
 	const libraries = collectLibraryDownloads(versionManifest.libraries, DEFAULT_LIBRARY_BASE_URL, minecraftOsName);
 	for (const library of libraries) {
 		const libraryPath = `${opfsRootDirectory}/libraries/${library.relativePath}`;
@@ -1263,7 +1284,7 @@ async function isMinecraftVersionDownloadedImpl(
 		return false;
 	}
 
-	if (verifyClientMappings) {
+	if (verifyClientMappings && !checkedBefore) {
 		const mappingsLookupVersion = versionManifest.inheritsFrom ?? resolvedVersion;
 		let clientMappingsDownload: DownloadInfo | null = null;
 		let clientMappingsLookupFailed = false;
@@ -1325,7 +1346,7 @@ async function isMinecraftVersionDownloadedImpl(
 		return false;
 	}
 
-	if (!verifyAssetObjects) {
+	if (!verifyAssetObjects || checkedBefore) {
 		return true;
 	}
 
@@ -1366,6 +1387,9 @@ async function isMinecraftVersionDownloadedImpl(
 		return false;
 	}
 
+	if (assetIndexDownload.sha1 !== undefined) {
+		localStorage.setItem(CHECKED_STORE, JSON.stringify({ ...checkedVersions(), [checkedKey]: assetIndexDownload.sha1 }));
+	}
 	return true;
 }
 

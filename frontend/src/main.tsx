@@ -11,6 +11,7 @@ import { dumpWasmJit } from "./dotnet/jitbench";
 import { launching, takeRestart, type Launch } from "./dotnet/classimages";
 import {
 	downloadFabricMinecraftVersionToOpfs,
+	forgetFileChecks,
 	isMinecraftVersionDownloaded,
 	type MinecraftDownloadProgress,
 } from "./minecraft";
@@ -83,6 +84,12 @@ function Runner(
 		this.loadError = "";
 		this.downloadProgress = null;
 		try {
+			// while the runtime starts; it only reads
+			const bench = new URLSearchParams(location.search).has("bench");
+			const downloaded = bench || isMinecraftVersionDownloaded(`${version}-fabric-${fabric}`, {
+				verification: "size",
+				trustEarlierCheck: true,
+			});
 			if (!runtimeReady) {
 				this.loadState = "Initializing runtime";
 				await initDotnet();
@@ -91,13 +98,8 @@ function Runner(
 			}
 			this.loadState = "Verifying assets";
 
-			if (new URLSearchParams(location.search).has("bench"))
-				console.debug("?bench: skipping the Minecraft download check");
-			else if (
-				!(await isMinecraftVersionDownloaded(`${version}-fabric-${fabric}`, {
-					verification: "size",
-				}))
-			) {
+			if (bench) console.debug("?bench: skipping the Minecraft download check");
+			if (!(await downloaded)) {
 				await downloadFabricMinecraftVersionToOpfs(version, {
 					loaderVersion: fabric,
 					onProgress: (progress) => {
@@ -113,6 +115,7 @@ function Runner(
 			await play(`${version}-fabric-${fabric}`, this.auth);
 		} catch (error) {
 			console.error("Minecraft launch failed", error);
+			forgetFileChecks();
 			this.loadState = "Launch failed";
 			this.loadError = error instanceof Error ? error.message : String(error);
 			this.downloadProgress = null;

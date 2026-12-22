@@ -15,6 +15,7 @@ import iconArrowBack from "@ktibow/iconset-material-symbols/arrow-back";
 
 import tar, { Headers as TarHeaders, Pack } from "tar-stream";
 import { opfsInvalidate } from "./opfs";
+import { forgetFileChecks } from "./minecraft";
 import {
 	fromWeb as streamFromWeb,
 	toWeb as streamToWeb,
@@ -434,6 +435,7 @@ export function OpfsExplorer(
 								};
 								const remove = async () => {
 									if (this.editing?.name === x.name) this.editing = null;
+									forgetFileChecks();
 									await this.path.removeEntry(x.name, { recursive: true });
 									this.path = this.path;
 								};
