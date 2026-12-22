@@ -11,8 +11,9 @@ self.onmessage = async ({ data: main }: MessageEvent<string>) => {
 			// the name has a hash of the content: others are of older builds
 			for (const request of await cache.keys()) if (request.url !== main) await cache.delete(request);
 		}
+		const size = (await (await cache.match(main))!.blob()).size;
 		await WebAssembly.compileStreaming(fetch(main));
-		self.postMessage("");
+		self.postMessage(size);
 	} catch (e) {
 		self.postMessage(String(e));
 	}
