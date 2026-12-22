@@ -284,6 +284,9 @@ async function startDotnet() {
 		.withEnvironmentVariable("IKVM_CLASS_IMAGES_TRUSTED", trustedStarts())
 
 		.withEnvironmentVariable("DOTNET_PROCESSOR_COUNT", String(Math.min(navigator.hardwareConcurrency || 4, 4)))
+		// A second thread prepares the last start's methods (loader/PreparedMethods.cs). Off with 4 cores or fewer: on the N6000 (4 cores, 6 W) a start
+		// is bound by energy, and the thread costs 2-3% more of it for no gain (2026-12-22; -1.0 to -1.5 s on 4 P-cores of an i7-1360P)
+		.withEnvironmentVariable("IKVM_PREPARE_METHODS", (navigator.hardwareConcurrency || 4) > 4 ? "1" : "0")
 		.withEnvironmentVariable("MONO_LOG_LEVEL", "debug")
 		.withEnvironmentVariable("MONO_LOG_MASK", "gc")
 		//.withEnvironmentVariable("MONO_LOG_MASK", "aot")

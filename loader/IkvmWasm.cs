@@ -68,6 +68,7 @@ static partial class IkvmWasm
             Emscripten.InstallThreadLogForwarder();
 
             Emscripten.MountOpfs();
+            PreparedMethods.Start();
 
             // Mods open relative paths, so set the process cwd before initializing Java.
             Directory.CreateDirectory(GameDirectoryPath);
@@ -129,6 +130,7 @@ static partial class IkvmWasm
             AppContext.SetData("user.dir", GameDirectoryPath);
             AppContext.SetData("sun.nio.fs.chdirAllowed", "true");
             InitializeJava(jars, props);
+            PreparedMethods.LoadReferences(typeof(IkvmWasm).Assembly);
 
             return Task.CompletedTask;
         }

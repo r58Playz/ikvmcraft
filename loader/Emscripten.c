@@ -103,6 +103,18 @@ void class_images_event(const char *what, const char *images, const char *detail
 	}), strdup(what), strdup(images), strdup(detail));
 }
 
+/* PreparedMethods.cs */
+int mono_interp_prepare_run (const char *path, int ms);
+int mono_interp_prepare_save (const char *path);
+int mono_interp_prepare_used (void);
+int mono_interp_prepare_load (void *assembly);
+unsigned SDL_Emscripten_GetFrameCount (void);
+int methods_prepare (const char *path, int ms) { return mono_interp_prepare_run (path, ms); }
+int methods_save (const char *path) { return mono_interp_prepare_save (path); }
+int methods_load_references (void *assembly) { return mono_interp_prepare_load (assembly); }
+int methods_taken (void) { return mono_interp_prepare_used (); }
+double frames_drawn (void) { return SDL_Emscripten_GetFrameCount (); }
+
 void mono_interp_pgo_add_method (void *method);
 void ikvm_pgo_add_method (void *method) {
 	mono_interp_pgo_add_method(method);

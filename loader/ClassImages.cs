@@ -178,7 +178,7 @@ public static class IkvmClassImages
 	/// The app's own: some of its transforms can be turned off, and IKVM compiles a class by them where the image has none.
 	/// </summary>
 	static string Switches() => string.Join('\n', Environment.GetEnvironmentVariables().Cast<System.Collections.DictionaryEntry>().Select(x => $"{x.Key}={x.Value}")
-		.Where(x => x.StartsWith("IKVM_", StringComparison.Ordinal) && !x.StartsWith("IKVM_CLASS_IMAGES_REFUSED=", StringComparison.Ordinal) && !x.StartsWith("IKVM_CLASS_IMAGES_TRUSTED=", StringComparison.Ordinal))
+		.Where(x => x.StartsWith("IKVM_", StringComparison.Ordinal) && !x.StartsWith("IKVM_CLASS_IMAGES_REFUSED=", StringComparison.Ordinal) && !x.StartsWith("IKVM_CLASS_IMAGES_TRUSTED=", StringComparison.Ordinal) && !x.StartsWith("IKVM_PREPARE_METHODS=", StringComparison.Ordinal))
 		.Order(StringComparer.Ordinal));
 
 	/// <summary>
@@ -286,6 +286,9 @@ public static class IkvmClassImages
 			none = nor;
 		}
 
+		if (Interlocked.Exchange(ref referencesLoaded, 1) == 0)
+			PreparedMethods.LoadReferences(AppDomain.CurrentDomain.GetAssemblies().FirstOrDefault(x => x.GetName().Name == Path.GetFileNameWithoutExtension(images[Game].File)));
+
 		if (vouched.TryAdd(className, image) && Interlocked.Increment(ref unread) is 1 or 100 or 1000 or 5000 or 10000)
 			Console.WriteLine($"[ClassImages] {unread} classes taken unread");
 		return none;
@@ -296,7 +299,7 @@ public static class IkvmClassImages
 	/// </summary>
 	public static bool KnotKnowsAll() => trusted && game;
 
-	static int unread;
+	static int unread, referencesLoaded;
 	static java.lang.ClassLoader knotLoader;
 	static volatile bool pluginsStarted;
 
