@@ -205,15 +205,50 @@ async function startDotnet() {
 		"0";
 	(window as any).WINK_GL_MAIN = winkGlMain;
 
+	// ?codecache=1: let V8 keep its compiled copy of the main module (codecache-sw.js)
+	const codeCache = new URLSearchParams(location.search).get("codecache") === "1";
+	if (codeCache) {
+		const controlled = new Promise<void>((done) => {
+			if (navigator.serviceWorker.controller) done();
+			else navigator.serviceWorker.addEventListener("controllerchange", () => done(), { once: true });
+		});
+		await navigator.serviceWorker.register("/codecache-sw.js");
+		await controlled;
+	}
+
 	let builder = dotnet
 		.withConfig({ pthreadPoolInitialSize: 16 })
 		.withModuleConfig({
+			// ?wj.DOTNET_SKIP_DLLS=<name>[,<name>...] (names without extension): leave those assemblies out of the boot
+			// manifest, so they are neither fetched nor compiled nor held. An instrument: the 1.16.1 library bundles
+			// (ikvmc_fastutil-8.2.1, netty, guava, log4j, gson) never get an image on 26.x, which loads newer versions from
+			// its own jars (findings R528 addendum 3, 2026-12-21). Not ikvmc_asm-9.9: the loader's own transformers use it at
+			// PreInit. Naming a bundle the version activates makes its classes fail to load.
+			onConfigLoaded(config: any) {
+				const skip = new Set(
+					(new URLSearchParams(location.search).get("wj.DOTNET_SKIP_DLLS") ?? "").split(",").filter(Boolean)
+				);
+				if (!skip.size) return;
+				// .NET 11 lists every assembly loaded at startup under coreAssembly (the bundles too), the rest under assembly
+				let skipped = 0;
+				for (const key of ["coreAssembly", "assembly"]) {
+					const list = config.resources?.[key];
+					if (!Array.isArray(list)) continue;
+					const kept = list.filter(
+						(a: any) => !skip.has(String(a.virtualPath ?? a.name).replace(/\.(wasm|dll)$/, ""))
+					);
+					skipped += list.length - kept.length;
+					config.resources[key] = kept;
+				}
+				console.log(`[harness] skipped ${skipped} of ${skip.size} named assemblies`);
+			},
 			onRuntimeInitialized(Module: any) {
 				(globalThis as any).wasm = { Module, FS: Module.FS };
 			},
 		})
 		.withResourceLoader((type: string, _name: string, defaultUri: string) => {
 			if (type !== "dotnetwasm" && type !== "assembly") return null;
+			if (type === "dotnetwasm" && codeCache) return fetch(defaultUri, { credentials: "same-origin" });
 			return fetchResource(defaultUri, { credentials: "same-origin" }).then(
 				(r) =>
 					type === "dotnetwasm" && r.ok
