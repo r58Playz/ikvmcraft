@@ -21,6 +21,9 @@ const WRITTEN_MS = 60_000; // the worker has to be there when the code is writte
 const on = new URLSearchParams(location.search).get("codecache") !== "0" && "serviceWorker" in navigator && "caches" in globalThis;
 let main = "";
 
+/** Where the main module is from. */
+export const mainUrl = () => main;
+
 /** The main module, with its code if a start before this one left it. */
 export async function fetchMain(uri: string): Promise<Response> {
 	main = new URL(uri, location.href).href;

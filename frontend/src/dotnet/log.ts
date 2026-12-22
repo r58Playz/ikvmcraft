@@ -1,3 +1,5 @@
+import { noteLine } from "./names";
+
 export type Log = {
 	color: "error" | "warning" | "default" | "info" | "debug";
 	log: string;
@@ -22,6 +24,7 @@ function proxyConsole(name: string, color: Log["color"]) {
 		for (const logger of loglisteners) {
 			logger({ color, log: str });
 		}
+		noteLine(str);
 		//logs.push(str);
 	};
 	return old;

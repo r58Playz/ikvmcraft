@@ -49,11 +49,13 @@ build: ikvmc-bundles
 	cp -r statics/ikvm/image frontend/public/
 	# dotnet messed up
 	sed -i 's/this.appendULeb(32768)/this.appendULeb(65535)/' frontend/public/_framework/dotnet.runtime.*.js
-	python3 split-resources.py
+	python3 split-resources.py $(SPLITFLAGS)
 
 serve: build
 	cd frontend && pnpm dev
 
+# without the main module's function names, which a profile needs and a player does not
+publish: SPLITFLAGS=--strip-names
 publish: build
 	cd frontend && pnpm build
 

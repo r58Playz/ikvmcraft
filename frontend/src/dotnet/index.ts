@@ -9,6 +9,7 @@ import { fetchResource } from "./resources.js";
 import { installIdleWorkerTrim } from "./idleworkers";
 import { active as gameActive, ended, refusedImages, started as gameStarted, trustedStarts } from "./classimages";
 import { fetchMain, keepMain } from "./maincode";
+import { crashed } from "./names";
 
 const wasm: ModuleAPI = await eval(`import("/_framework/dotnet.js")`);
 const benchJar = (new URLSearchParams(location.search).get("jar") ?? "bench.jar").replace(/[^\w.-]/g, "");
@@ -457,6 +458,7 @@ export async function play(version: string, authInfo: MinecraftAuthInfo) {
 			ended(0);
 		} catch (e) {
 			ended(1);
+			crashed();
 			throw e;
 		}
 	}

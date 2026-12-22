@@ -86,3 +86,19 @@ export function installWorkerResourceLoader() {
 		return nativeFetch(input, init);
 	};
 }
+
+// A worker's uncaught error: emscripten tells the page its message alone. The stack goes there too, by the command that calls a
+// handler of the page's (its number is the build's: split-resources.py); the page knows the functions' names (names.ts).
+let reported; // the same error can come as both events
+export function reportWorkerErrors(callHandler) {
+	if (typeof document !== "undefined") return;
+	const report = (error) => {
+		const stack = error?.stack;
+		if (stack === reported) return;
+		reported = stack;
+		if (typeof stack === "string" && stack.includes("wasm-function["))
+			globalThis.postMessage({ cmd: callHandler, handler: "printErr", args: [stack] });
+	};
+	globalThis.addEventListener("error", (event) => report(event.error));
+	globalThis.addEventListener("unhandledrejection", (event) => report(event.reason));
+}
