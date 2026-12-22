@@ -83,6 +83,8 @@ public static class Emscripten
     private static extern void class_images_event(string what, string images, string detail);
     /// <summary>Tells the page which class images this start uses (frontend/src/dotnet/classimages.ts).</summary>
     internal static void ClassImagesInUse(string images) => class_images_event("inUse", images, "");
+    /// <summary>Tells it all that this start was made with, to be trusted next time if it goes well.</summary>
+    internal static void ClassImagesWith(string with) => class_images_event("with", with, "");
     /// <summary>Tells it that the game's process ends: 0, or it crashed.</summary>
     internal static void GameEnded(int status) => class_images_event("ended", status.ToString(), "");
     /// <summary>Tells it that one it left out would fit.</summary>

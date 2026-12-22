@@ -26,15 +26,43 @@ internal class InjectIkvmIntoKnotTransform(string name, ClassWriter writer) : Cl
 		var tryLoadClass = methods.toArray().Cast<MethodNode>()
 			.First(x => x.name == "tryLoadClass" && x.desc == "(Ljava/lang/String;Z)Ljava/lang/Class;");
 
+		var skip = new LabelNode();
 		var c = new JavaCursor(tryLoadClass);
 		c.GotoNext(
-			JavaMoveType.After,
+			JavaMoveType.AfterLabels, // it is jumped to
+			JavaMatch.ALoad(0),
 			JavaMatch.ALoad(out var nameLocal),
-			JavaMatch.ILoad(),
+			JavaMatch.ILoad(out var fromParentLocal),
 			JavaMatch.InvokeSpecial(null, "getPostMixinClassByteArray", "(Ljava/lang/String;Z)[B"),
 			JavaMatch.AStore(out var bytearrayLocal));
 
-		var skip = new LabelNode();
+		// in a start whose classes are known (IkvmClassImages.Load) one that its image has is not read, and no other needs Mixin
+		var read = new LabelNode();
+		if (methods.toArray().Cast<MethodNode>().Any(x => x.name == "getPreMixinClassByteArray" && x.desc == "(Ljava/lang/String;Z)[B"))
+		{
+			var mix = new LabelNode();
+			c.EmitALoad(nameLocal);
+			c.EmitMethod(Opcodes.INVOKESTATIC, "cli/IkvmClassImages", "KnotVouched", "(Ljava/lang/String;)[B");
+			c.EmitAStore(bytearrayLocal);
+			c.EmitALoad(bytearrayLocal);
+			c.EmitJump(Opcodes.IFNONNULL, skip);
+			c.EmitMethod(Opcodes.INVOKESTATIC, "cli/IkvmClassImages", "KnotKnowsAll", "()Z");
+			c.EmitJump(Opcodes.IFEQ, mix);
+			c.EmitALoad(0);
+			c.EmitALoad(nameLocal);
+			c.EmitVar(Opcodes.ILOAD, fromParentLocal);
+			c.EmitMethod(Opcodes.INVOKESPECIAL, "net/fabricmc/loader/impl/launch/knot/KnotClassDelegate", "getPreMixinClassByteArray", "(Ljava/lang/String;Z)[B");
+			c.EmitAStore(bytearrayLocal);
+			c.EmitJump(Opcodes.GOTO, read);
+			c.EmitLabel(mix);
+		}
+
+		c.GotoNext(
+			JavaMoveType.After,
+			JavaMatch.InvokeSpecial(null, "getPostMixinClassByteArray", "(Ljava/lang/String;Z)[B"),
+			JavaMatch.AStore());
+		c.EmitLabel(read);
+
 		c.EmitALoad(bytearrayLocal);
 		c.EmitJump(Opcodes.IFNULL, skip);
 		c.EmitALoad(0);

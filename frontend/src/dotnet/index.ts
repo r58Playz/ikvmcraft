@@ -7,7 +7,7 @@ import wispClientUrl from "../../node_modules/@mercuryworkshop/wisp-js/dist/wisp
 import { opfsInvalidate } from "../opfs";
 import { fetchResource } from "./resources.js";
 import { installIdleWorkerTrim } from "./idleworkers";
-import { ended, refusedImages, started as gameStarted } from "./classimages";
+import { active as gameActive, ended, refusedImages, started as gameStarted, trustedStarts } from "./classimages";
 
 const wasm: ModuleAPI = await eval(`import("/_framework/dotnet.js")`);
 const benchJar = (new URLSearchParams(location.search).get("jar") ?? "bench.jar").replace(/[^\w.-]/g, "");
@@ -281,6 +281,7 @@ async function startDotnet() {
 		.withEnvironmentVariable("IKVM_LAZY_INPLACE", "1")
 		.withEnvironmentVariable("IKVM_LAZY_SIG", "1")
 		.withEnvironmentVariable("IKVM_CLASS_IMAGES_REFUSED", refusedImages())
+		.withEnvironmentVariable("IKVM_CLASS_IMAGES_TRUSTED", trustedStarts())
 
 		.withEnvironmentVariable("DOTNET_PROCESSOR_COUNT", String(Math.min(navigator.hardwareConcurrency || 4, 4)))
 		.withEnvironmentVariable("MONO_LOG_LEVEL", "debug")
@@ -403,11 +404,13 @@ export async function play(version: string, authInfo: MinecraftAuthInfo) {
 	// O(1) counters (loader/Emscripten.c): native = malloc in use minus the GC's blocks, gc heap = those blocks
 	// (shown after the committed number below), heap = the sbrk break (what hits the 4 GiB; the wasm length grows
 	// ahead of it)
+	let memory = "";
 	setInterval(() => {
 		dotnetState.wasmMemory = mod._ikvm_wasm_memory_mb();
 		dotnetState.nativeMemory = mod._ikvm_native_used_mb();
 		dotnetState.gcHeapMemory = mod._ikvm_gc_heap_mb();
 		dotnetState.heapMemory = mod._ikvm_heap_top_mb();
+		if (memory !== (memory = `${dotnetState.nativeMemory} ${dotnetState.gcHeapMemory} ${dotnetState.heapMemory}`)) gameActive();
 	}, 5000);
 
 	exports.IkvmWasm.WatchMemoryUsage(5000, (live: number) => {
@@ -422,6 +425,7 @@ export async function play(version: string, authInfo: MinecraftAuthInfo) {
 		let framecount = presentedFrames((globalThis as any).wasm.Module);
 		dotnetState.fps = framecount - lastframecount;
 		framecounts.push(dotnetState.fps);
+		if (dotnetState.fps > 0) gameActive();
 		if (dotnetState.fps > 0 && ++drawing === 30) gameStarted();
 		lastframecount = framecount;
 

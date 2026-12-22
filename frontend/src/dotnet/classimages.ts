@@ -10,12 +10,15 @@
 //
 // One crash or death may have had another cause, so the start after a good one without the image tries it again, and the image is
 // refused if that fails too.
+//
+// It also remembers what a start was made with that went well, for the loader not to compare each class in the next like it. Any
+// failure ends that, so a start after one compares.
 
 const STORE = "ikvmcraft-class-images"; // localStorage
 const RESTART = "ikvmcraft-restart"; // sessionStorage: the start to repeat without the player
 
-// a player who closes the page before this did not wait for the game; one who does so later gave up on it
-const PATIENCE_MS = 180_000;
+// a player who closes the page once nothing has happened for this long gave up on it
+const HANG_MS = 60_000;
 
 type Known = {
 	/** Images not to use again; one for other mixins ("@mixins") until the loader finds that it fits. */
@@ -27,13 +30,15 @@ type Known = {
 	/** Images whose start failed once, and whether one has been made without them. */
 	suspect: { images: string[]; skipped: boolean };
 	/** The images of a start that has not got as far as the game. */
-	starting?: { images: string[]; at: number };
+	starting?: { images: string[] };
+	/** What starts were made with that went well, the last one last. */
+	trusted: string[];
 };
 
 export type Launch = { version: string; fabric: string };
 
 function read(): Known {
-	const none: Known = { refused: [], blamed: [], cleared: [], suspect: { images: [], skipped: false } };
+	const none: Known = { refused: [], blamed: [], cleared: [], suspect: { images: [], skipped: false }, trusted: [] };
 	try {
 		return { ...none, ...JSON.parse(localStorage.getItem(STORE) ?? "{}") };
 	} catch {
@@ -46,6 +51,7 @@ function write(change: (known: Known) => void) {
 	change(known);
 	known.refused = [...new Set(known.refused)].slice(-200);
 	known.cleared = [...new Set(known.cleared)].slice(-200);
+	known.trusted = [...new Set(known.trusted)].slice(-20);
 	try {
 		localStorage.setItem(STORE, JSON.stringify(known));
 	} catch (e) {
@@ -58,6 +64,8 @@ let images: string[] = []; // in use, or of them the likeliest to be at fault
 let running = false; // the game has been on screen for a while
 let over = false; // it has ended, or the page is about to start it again
 let mismatched = false; // while it was running
+let madeWith = ""; // of this start, unless it is trusted already
+let alive = Date.now();
 const blamed = read().blamed; // this start is without any image, to see
 const repeat: { launch?: Launch; conflicts?: number } = JSON.parse(sessionStorage.getItem(RESTART) ?? "{}");
 const conflictsBefore = repeat.conflicts ?? 0; // in a row
@@ -69,6 +77,7 @@ if (read().starting)
 		const again = known.suspect.images.some((x) => images.includes(x));
 		if (again) known.refused.push(...images);
 		known.suspect = { images: again ? [] : images, skipped: false };
+		known.trusted = [];
 		console.warn(`[classimages] the last start died: ${again ? "from now on" : "this time"} without ${images.join(" ")}`);
 	});
 
@@ -76,6 +85,16 @@ if (read().starting)
 export function refusedImages(): string {
 	const { refused, suspect } = read();
 	return blamed.length ? "*" : [...refused, ...(suspect.skipped ? [] : suspect.images)].join(" ");
+}
+
+/** For IKVM_CLASS_IMAGES_TRUSTED. */
+export function trustedStarts(): string {
+	return read().trusted.join(" ");
+}
+
+/** The game did something: it drew, or its memory changed. */
+export function active() {
+	alive = Date.now();
 }
 
 /** The player asked for this, or takeRestart did. */
@@ -95,6 +114,7 @@ export function started() {
 			console.warn(`[classimages] it starts without them: the next start tries ${blamed.join(" ")} once more`);
 		} else if (images.some((x) => known.suspect.images.includes(x))) known.suspect = { images: [], skipped: false };
 		else known.suspect.skipped = true;
+		if (madeWith && !mismatched) known.trusted.push(madeWith);
 	});
 }
 
@@ -108,6 +128,7 @@ export function ended(status: number) {
 	over = true;
 	write((known) => {
 		delete known.starting;
+		if (status !== 0) known.trusted = [];
 		if (again) {
 			known.refused.push(...images);
 			known.suspect = { images: [], skipped: false };
@@ -139,7 +160,11 @@ function restart(why: string, conflicts = 0) {
 (globalThis as any).ikvmcraftClassImages = {
 	inUse(names: string) {
 		images = names.split(" ").filter(Boolean);
-		if (images.length) write((known) => (known.starting = { images, at: Date.now() }));
+		active();
+		if (images.length) write((known) => (known.starting = { images }));
+	},
+	with(what: string) {
+		madeWith = what;
 	},
 	fits(image: string) {
 		write((known) => (known.refused = known.refused.filter((x) => x !== image)));
@@ -148,18 +173,18 @@ function restart(why: string, conflicts = 0) {
 		if (read().refused.includes(image)) return;
 		write((known) => {
 			known.refused.push(image, ...(conflictsBefore && !running ? images : [])); // not one image after the other
+			known.trusted = [];
 			delete known.starting;
 		});
+		mismatched = true;
 		if (over) return;
 		if (!running) return restart(what, conflictsBefore + 1);
 		// in a world that would cost what is not saved: the game goes on, or saves as it crashes
-		mismatched = true;
 		console.warn(`[classimages] ${image} is not used from the next start on: ${what}`);
 	},
 	ended: (status: string) => ended(+status),
 };
 
 addEventListener("pagehide", () => {
-	const at = read().starting?.at;
-	if (at !== undefined && Date.now() - at < PATIENCE_MS) write((known) => delete known.starting);
+	if (read().starting && Date.now() - alive < HANG_MS) write((known) => delete known.starting);
 });

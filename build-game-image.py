@@ -23,7 +23,8 @@ images = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(images)
 
 out = ROOT / "images"
-classes = {c: (source, data) for c, loader, source, data in classlog.classes(log) if "Knot" in loader}
+# a proxy of Java's is named by the number it was made as, which is another's in another session, and no class refers to it by name
+classes = {c: (source, data) for c, loader, source, data in classlog.classes(log) if "Knot" in loader and not re.search(r"\.\$Proxy\d+$", c)}
 text = Path(log).read_text(errors="replace")
 changed = {c for some in re.findall(r"\[ClassImages\] changed ([^\"\n]+)", text) for c in some.split()}
 if not re.search(r"\[ClassImages\] of \d+ classes mods change", text):
@@ -128,6 +129,7 @@ if error:
     sys.exit(error)
 index = [e for e in index if e["file"] != image.name] + [{
     "jar": "*", "file": image.name, **images.of_file(image), "session": made_with("session")[0], "mixins": sorted(set(made_with("mixins"))),
+    "lacks": sorted(set(re.findall(r"\[ClassImages\] (\S+) cannot be made", text))),
     "refs": sorted(refs), "against": hashlib.sha256("\n".join(libraries[r]["id"] for r in sorted(refs)).encode()).hexdigest()[:16], "owns": owns,
     "changed": {c: by_app.get(c, "") for c in sorted(transformed) if c in classes}}]  # "": a mod's, which the app's loader does not find
 (out / "index.json").write_text(json.dumps(index, indent=1) + "\n")

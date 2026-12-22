@@ -245,8 +245,6 @@ internal sealed class IkvmClassLoader : java.net.URLClassLoader, ikvm.lang.LinkT
 		var url = findResource(resourcePath)
 			?? throw new java.lang.ClassNotFoundException(name);
 
-		var bytes = TransformClassBytecode(this, name, ReadAll(url));
-
 		java.net.URL codeSourceUrl = url;
 		var urlStr = url.toString();
 		if (urlStr.StartsWith("jar:", StringComparison.OrdinalIgnoreCase))
@@ -260,6 +258,7 @@ internal sealed class IkvmClassLoader : java.net.URLClassLoader, ikvm.lang.LinkT
 		java.security.CodeSource codeSource = new(codeSourceUrl, (java.security.cert.Certificate[])null);
 		java.security.ProtectionDomain protectionDomain = new(codeSource, null, this, null);
 
+		var bytes = IkvmClassImages.Vouched(this, IkvmClassImages.ImageFor(name, codeSourceUrl), name) ?? TransformClassBytecode(this, name, ReadAll(url));
 		MaybeDefinePackage(name);
 		var defined = defineClass(name, bytes, 0, bytes.Length, protectionDomain);
 		return defined;
