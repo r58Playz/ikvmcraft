@@ -72,12 +72,14 @@ export async function fetchResource(uri, init = {}) {
 export function installWorkerResourceLoader() {
 	if (typeof document !== "undefined") return;
 	const framework = new URL(".", import.meta.url).href;
+	const images = new URL("../images/", import.meta.url).href; // build-images.py
 	// WasmFS fetches DLLs on its own worker, outside withResourceLoader. Only
-	// intercept framework DLL/Wasm GET and HEAD requests in that worker.
+	// intercept framework DLL/Wasm GET and HEAD requests in that worker, and
+	// those of the class images.
 	globalThis.fetch = (input, init = {}) => {
 		if (typeof input === "string" && (!init.method || init.method === "GET" || init.method === "HEAD")) {
 			const url = new URL(input, globalThis.location.href);
-			if (url.href.startsWith(framework) && /\.(dll|wasm)$/.test(url.pathname)) {
+			if ((url.href.startsWith(framework) || url.href.startsWith(images)) && /\.(dll|wasm)$/.test(url.pathname)) {
 				return fetchResource(url.href, init);
 			}
 		}

@@ -1,0 +1,184 @@
+#!/usr/bin/env python3
+"""build-images.py [-o DIR] [-j N] JAR... -- compile library jars into IKVM class images (loader/ClassImages.cs).
+
+One image per jar, named as the jar is, its table of classes beside it (.classes), and an index.json that says which jar each one is for and which others it was
+compiled against. A jar's classes that need a library which is not among the jars given are compiled to look it up when
+they run, as ikvmc does for any missing class. Only the classes go in: the jar stays on the class path for its resources.
+Images are kept in DIR (images/), so a second run compiles what is new, and all of DIR's are published to
+frontend/public/images: a large one in parts, which frontend/src/dotnet/resources.js joins as it does the framework's
+(split-resources.py). $IKVMC names another ikvmc.dll (it must be built from
+the same sources as the IKVM.Runtime that will read the image).
+"""
+import argparse, concurrent.futures as cf, hashlib, io, json, re, shutil, struct, subprocess, sys, tempfile, zipfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent
+PUBLIC = ROOT / "frontend/public/images"
+PART_SIZE = 20 << 20
+JAVA_VERSION = 25  # what IKVM.Java implements: the classes a multi-release jar has for a newer one are not used
+
+
+def classes_of(jar: Path) -> dict[str, bytes]:
+    """The jar's classes by entry name, a multi-release jar's as this Java version sees them."""
+    out, best = {}, {}
+    with zipfile.ZipFile(jar) as z:
+        for name in z.namelist():
+            if not name.endswith(".class") or name.endswith("module-info.class"):
+                continue
+            versioned = re.match(r"META-INF/versions/(\d+)/(.+)", name)
+            version, entry = (int(versioned[1]), versioned[2]) if versioned else (0, name)
+            if version <= JAVA_VERSION and version >= best.get(entry, -1):
+                best[entry] = version
+                out[entry] = z.read(name)
+    return out
+
+
+def class_references(data: bytes) -> set[str]:
+    """Every class a class file names: its class constants and the types in its descriptors."""
+    count, pos = struct.unpack_from(">H", data, 8)[0], 10
+    utf8, classes, i = {}, [], 1
+    while i < count:
+        tag = data[pos]
+        if tag == 1:
+            n = struct.unpack_from(">H", data, pos + 1)[0]
+            utf8[i] = data[pos + 3 : pos + 3 + n]
+            pos += 3 + n
+        elif tag in (7, 8, 16, 19, 20):
+            if tag == 7:
+                classes.append(struct.unpack_from(">H", data, pos + 1)[0])
+            pos += 3
+        elif tag == 15:
+            pos += 4
+        else:
+            pos += 9 if tag in (5, 6) else 5
+            if tag in (5, 6):
+                i += 1
+        i += 1
+    names = {utf8[c].decode("utf-8", "replace").lstrip("[") for c in classes}
+    names = {n[1:-1] if n.startswith("L") and n.endswith(";") else n for n in names}
+    for s in utf8.values():
+        if s[:1] in b"([L" and b";" in s:
+            names.update(m.decode("utf-8", "replace") for m in re.findall(rb"L([^;<>()]+);", s))
+    return names
+
+
+def compile_image(jar: Path, classes: dict[str, bytes], refs: list[Path], out: Path) -> str:
+    with tempfile.TemporaryDirectory() as tmp:
+        stripped = Path(tmp) / jar.name
+        with zipfile.ZipFile(stripped, "w") as z:
+            for entry, data in classes.items():
+                z.writestr(entry, data)
+        made = Path(tmp) / out.name
+        args = ["-nojarstubs", "-classimage"] + [f"-r:{r}" for r in refs]
+        run = subprocess.run(["bash", str(ROOT / "ikvmc.sh"), str(made), *args, str(stripped)], cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        if run.returncode or not made.exists():
+            return run.stdout[-2000:]
+        out.with_suffix(".log").write_text(run.stdout)  # what ikvmc could not link, which throws when it is reached
+        shutil.move(made.with_suffix(".classes"), out.with_suffix(".classes"))
+        shutil.move(made, out)
+    return ""
+
+
+def publish(images: Path) -> None:
+    """Updates the served files in place: Vite serves its fallback page for the files of a directory made anew while it runs."""
+    PUBLIC.mkdir(parents=True, exist_ok=True)
+    index, parts, kept = json.loads((images / "index.json").read_text()), {}, set()
+
+    def put(name: str, data: bytes) -> None:
+        kept.add(name)
+        file = PUBLIC / name
+        if not file.exists() or file.stat().st_size != len(data) or file.read_bytes() != data:
+            file.write_bytes(data)
+
+    for code in images.glob("*.bin"):  # code compiled in an earlier session (MONO_WASM_JIT_CODE_IMAGE_FILE)
+        put(code.name, code.read_bytes())
+    for entry in index:
+        image = images / entry["file"]
+        put(image.with_suffix(".classes").name, image.with_suffix(".classes").read_bytes())
+        data = image.read_bytes()
+        if len(data) <= PART_SIZE:
+            put(image.name, data)
+            continue
+        chunks = [data[i : i + PART_SIZE] for i in range(0, len(data), PART_SIZE)]
+        for i, chunk in enumerate(chunks):
+            put(f"{image.name}{i}", chunk)
+        parts[image.name] = {"size": len(data), "parts": len(chunks)}
+    put("split-resources.json", (json.dumps(parts, indent=2) + "\n").encode())
+    put("index.json", (json.dumps(index, indent=1) + "\n").encode())
+    for file in PUBLIC.iterdir():
+        if file.name not in kept:
+            file.unlink()
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("-o", "--out", type=Path, default=ROOT / "images")
+    ap.add_argument("-j", "--jobs", type=int, default=4)
+    ap.add_argument("--session", type=Path, help="console of a session run with IKVM_CLASS_IMAGE_PRINT=1: a class the app's transforms change is compiled as it was defined there")
+    ap.add_argument("jars", type=Path, nargs="+")
+    args = ap.parse_args()
+    args.out.mkdir(parents=True, exist_ok=True)
+
+    classes = {jar: c for jar in args.jars if (c := classes_of(jar))}
+    changed = {jar: {} for jar in classes}
+    if args.session:
+        import classlog
+        defined = {(source.rsplit("/", 1)[-1], name.replace(".", "/") + ".class"): data for name, _, source, data in classlog.classes(str(args.session))}
+        for jar, c in classes.items():
+            changed[jar] = {e: d for e in c if (d := defined.get((jar.name, e), c[e])) != c[e]}
+            c |= changed[jar]
+            for entry in changed[jar]:
+                print(f"[images] {jar.name}: {entry} as the app changes it")
+    if args.session and not any(changed.values()):  # Fabric's loader and Mixin are among them, always
+        sys.exit(f"{args.session}: it has none of the classes the app changes: was it ended before it had printed them?")
+    owner = {entry[:-6]: jar for jar, c in classes.items() for entry in c}
+    needs = {jar: {owner[n] for d in c.values() for n in class_references(d) if n in owner} - {jar} for jar, c in classes.items()}
+
+    # two jars that need each other: the one compiled first looks the other's classes up when it runs
+    order, state = [], {}
+    def visit(jar: Path) -> None:
+        state[jar] = 1
+        for need in sorted(needs[jar]):
+            if need not in state:
+                visit(need)
+            elif state[need] == 1:
+                needs[jar] = needs[jar] - {need}
+        state[jar] = 2
+        order.append(jar)
+    for jar in classes:
+        if jar not in state:
+            visit(jar)
+
+    image = lambda jar: args.out / f"{jar.stem}.dll"
+    done, failed, waiting, running = set(), set(), list(order), {}
+    with cf.ThreadPoolExecutor(args.jobs) as pool:
+        while waiting or running:
+            for jar in [j for j in waiting if needs[j] <= done | failed]:
+                waiting.remove(jar)
+                needs[jar] = needs[jar] & done
+                if image(jar).exists():
+                    done.add(jar)
+                else:
+                    running[pool.submit(compile_image, jar, classes[jar], [image(r) for r in sorted(needs[jar])], image(jar))] = jar
+            if not running:
+                continue
+            for f in cf.wait(running, return_when=cf.FIRST_COMPLETED).done:
+                jar = running.pop(f)
+                error = f.result()
+                (failed if error else done).add(jar)
+                print(f"[images] {jar.name}: {'FAILED' if error else f'{image(jar).stat().st_size >> 10} KB'}, {len(classes[jar])} classes, needs {sorted(r.stem for r in needs[jar])}{chr(10) + error if error else ''}", flush=True)
+
+    index_file = args.out / "index.json"
+    index = {e["jar"]: e for e in (json.loads(index_file.read_text()) if index_file.exists() else []) if (args.out / e["file"]).exists()}
+    index |= {jar.name: {"jar": jar.name, "file": image(jar).name, "refs": sorted(r.stem for r in needs[jar]),
+                         "changed": {e[:-6].replace("/", "."): hashlib.sha256(d).hexdigest() for e, d in changed[jar].items()}} for jar in order if jar in done}
+    index_file.write_text(json.dumps(list(index.values()), indent=1) + "\n")
+    print(f"[images] {sum(map(len, changed.values()))} classes as the app changes them")
+    print(f"[images] {len(done)} of {len(classes)} jars, {sum(image(j).stat().st_size for j in done) >> 20} MB, {len(failed)} failed -> {args.out}")
+    if args.out == ROOT / "images":
+        publish(args.out)
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

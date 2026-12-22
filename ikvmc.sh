@@ -13,7 +13,7 @@ if [ -f "$OUTPUT" ]; then
 fi
 
 echo "[ikvmc] compiling to '$OUTPUT'"
-dotnet statics/ikvm/ikvm-tools/ikvmc.dll \
+dotnet "${IKVMC:-statics/ikvm/ikvm-tools/ikvmc.dll}" \
 	-optimize \
 	-runtime statics/ikvm/IKVM.Runtime.dll \
 	-r statics/ikvm/IKVM.ByteCode.dll \

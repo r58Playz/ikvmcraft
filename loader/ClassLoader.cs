@@ -2,6 +2,7 @@ global using IkvmClassLoaderDll = (string[] Prefixes, string Name);
 global using IkvmClassLoaderTransformer = System.Func<(string[] Classes, System.Type Visitor)>;
 
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
@@ -62,7 +63,7 @@ class IkvmURLStreamHandlerFactory : java.net.URLStreamHandlerFactory
 	}
 }
 
-internal sealed class IkvmClassLoader : java.net.URLClassLoader, ikvm.lang.LinkTrustPolicy
+internal sealed class IkvmClassLoader : java.net.URLClassLoader, ikvm.lang.LinkTrustPolicy, ikvm.lang.ClassImagePolicy
 {
 	static IkvmClassLoader()
 	{
@@ -156,8 +157,30 @@ internal sealed class IkvmClassLoader : java.net.URLClassLoader, ikvm.lang.LinkT
 		}
 	}
 
+	/// <summary>
+	/// The classes transformed before they were to be defined, to compare them with an image's: what went in, and what came out.
+	/// </summary>
+	private readonly ConcurrentDictionary<string, (byte[] From, byte[] To)> transformed = new();
+
+	/// <summary>
+	/// A class of the class path as the transforms leave it, or null if there is none.
+	/// </summary>
+	internal byte[] ReadTransformed(string name)
+	{
+		if (findResource(name.Replace('.', '/') + ".class") is not { } url)
+			return null;
+
+		var bytes = ReadAll(url);
+		var to = TransformClassBytecode(this, name, bytes);
+		transformed[name] = (bytes, to);
+		return to;
+	}
+
 	public byte[] TransformClassBytecode(java.lang.ClassLoader forLoader, string name, byte[] bytes)
 	{
+		if (transformed.TryRemove(name, out var earlier) && bytes.AsSpan().SequenceEqual(earlier.From))
+			return earlier.To;
+
 		foreach (var (classes, visitorClass) in classTransformers)
 		{
 			if (!classes.Any(x => name == x))
@@ -184,13 +207,8 @@ internal sealed class IkvmClassLoader : java.net.URLClassLoader, ikvm.lang.LinkT
 		return bytes;
 	}
 
-	protected override java.lang.Class findClass(string name)
+	private static byte[] ReadAll(java.net.URL url)
 	{
-		var resourcePath = name.Replace('.', '/') + ".class";
-		var url = findResource(resourcePath)
-			?? throw new java.lang.ClassNotFoundException(name);
-
-		byte[] bytes;
 		var stream = url.openStream();
 		try
 		{
@@ -201,14 +219,21 @@ internal sealed class IkvmClassLoader : java.net.URLClassLoader, ikvm.lang.LinkT
 			{
 				output.write(buffer, 0, n);
 			}
-			bytes = output.toByteArray();
+			return output.toByteArray();
 		}
 		finally
 		{
 			stream.close();
 		}
+	}
 
-		bytes = TransformClassBytecode(this, name, bytes);
+	protected override java.lang.Class findClass(string name)
+	{
+		var resourcePath = name.Replace('.', '/') + ".class";
+		var url = findResource(resourcePath)
+			?? throw new java.lang.ClassNotFoundException(name);
+
+		var bytes = TransformClassBytecode(this, name, ReadAll(url));
 
 		java.net.URL codeSourceUrl = url;
 		var urlStr = url.toString();
@@ -276,6 +301,13 @@ internal sealed class IkvmClassLoader : java.net.URLClassLoader, ikvm.lang.LinkT
 
 		return null;
 	}
+
+	public string imageFor(string className, java.net.URL codeSource) => IkvmClassImages.ImageFor(className, codeSource);
+	public string openImage(string image) => IkvmClassImages.OpenImage(image);
+	public string[] changedClasses(string image) => IkvmClassImages.ChangedByApp(image);
+	public java.lang.ClassLoader imageLoader(string image) => null;
+
+	internal string[] TransformedClasses => [.. classTransformers.SelectMany(x => x.Classes)];
 
 	public bool isEagerLinkSafe(string name)
 	{

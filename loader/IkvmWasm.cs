@@ -41,6 +41,9 @@ static partial class IkvmWasm
         return result;
     }
 
+    /// <summary>The URL the app is served from.</summary>
+    internal static string FetchBase;
+
     private static void MountDlls(string root, string[] rawDlls)
     {
         IEnumerable<Dll> dlls = rawDlls.Select(x =>
@@ -91,6 +94,14 @@ static partial class IkvmWasm
             Emscripten.MountFetchFile(0, "/ikvm/lib/security/public_suffix_list.dat");
 
 			MountDlls(fetchbase, rawDlls);
+			FetchBase = fetchbase;
+
+			// code compiled in an earlier session of this build, which mono uses in place of compiling (mini-wasm-codeimage.inc)
+			if (Environment.GetEnvironmentVariable("MONO_WASM_JIT_CODE_IMAGE_FILE") is { Length: > 0 } code)
+			{
+				Emscripten.MountFetch(3, fetchbase.TrimEnd('/') + "/images", Path.GetDirectoryName(code));
+				Emscripten.MountFetchFile(3, code);
+			}
 
             Directory.CreateDirectory("/tmp/lwjgl");
             File.WriteAllText("/tmp/lwjgl/liblwjgl.so", "");
@@ -213,11 +224,14 @@ static partial class IkvmWasm
                 AsmTransformers =
                 [
 					InjectIkvmIntoKnotTransform.Transformer,
+					ClassImagesIntoKnotTransform.Transformer,
+					KnotParentClassPathTransform.Transformer,
 
 					ThereAreNoBareClientsTransform.Transformer,
 
 					LazyDfuTransform.Transformer,
 					NoJfrTransform.Transformer,
+					StableMixinIdsTransform.Transformer,
 					.. LazyFaceSturdyTransform.Enabled ? new[] { LazyFaceSturdyTransform.Transformer } : [],
 					.. BackgroundDataFixersTransform.Enabled ? new[] { BackgroundDataFixersTransform.Transformer } : [],
 
