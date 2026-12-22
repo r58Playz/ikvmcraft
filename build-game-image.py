@@ -7,7 +7,8 @@ that it did not define ("[ClassImages] of N classes mods change ..." says the se
 mod's) other classes are added as the jar has them. So are those of a jar in a mod's jar, if the session took classes from
 that very version of it. A library that has an image can be a JAR too, and has to be if mods change one of its classes: its
 classes that refer to those, themselves or through others, go into this image, as in the library's they name the unchanged ones. The image holds the game's own code and its mods', so it is for your own use: it goes to images/ and
-frontend/public/images, both ignored by git. Select it with IKVM_GAME_IMAGE=NAME.dll. It is for one set of mods.
+frontend/public/images, both ignored by git. Select it with IKVM_GAME_IMAGE=NAME.dll. It is for one set of mods: the loader
+leaves it alone where the game, Fabric, a mod's file or the mixins that apply are not those of the session.
 """
 import hashlib, importlib.util, io, json, re, sys, zipfile
 from pathlib import Path
@@ -27,6 +28,11 @@ text = Path(log).read_text(errors="replace")
 changed = {c for some in re.findall(r"\[ClassImages\] changed ([^\"\n]+)", text) for c in some.split()}
 if not re.search(r"\[ClassImages\] of \d+ classes mods change", text):
     sys.exit(f"{log}: the session ended before it had printed the classes mods change")
+made_with = lambda what: re.findall(rf"\[ClassImages\] made with {what}=(\w+)", text)
+if not made_with("session") or not made_with("mixins"):
+    sys.exit(f"{log}: it does not say which mods and mixins it was recorded with")
+transformed = set(" ".join(re.findall(r"\[ClassImages\] transformed ([^\"\n]+)", text)).split())  # by the app itself
+by_app = {c: hashlib.sha256(d).hexdigest() for c, loader, _, d in classlog.classes(log) if "IkvmClassLoader" in loader and c in transformed}
 session = {c: d for c, (_, d) in classes.items()}
 seen, unlike, taken = len(classes), {}, set()
 
@@ -104,6 +110,10 @@ while todo:
             todo.append(c)
             closed += 1
 
+if without := {jar.stem for jar in map(Path, jars)} & libraries.keys() - used:
+    sys.exit(f"{log}: recorded while the images of {len(without)} libraries were not in use ({', '.join(sorted(without)[:4])}): "
+             "build those first (build-images.py), for the IKVM the app has, and record the session again")
+
 owns = sorted(c for c, (source, _) in classes.items() if stem(source) in libraries)
 
 refs = {lib for lib in libraries if lib in used}
@@ -116,7 +126,10 @@ error = images.compile_image(Path(f"{name}.jar"), {c.replace(".", "/") + ".class
                              [out / libraries[r]["file"] for r in sorted(refs)] + statics, image)
 if error:
     sys.exit(error)
-index = [e for e in index if e["file"] != image.name] + [{"jar": "*", "file": image.name, "refs": sorted(refs), "owns": owns}]
+index = [e for e in index if e["file"] != image.name] + [{
+    "jar": "*", "file": image.name, **images.of_file(image), "session": made_with("session")[0], "mixins": sorted(set(made_with("mixins"))),
+    "refs": sorted(refs), "against": hashlib.sha256("\n".join(libraries[r]["id"] for r in sorted(refs)).encode()).hexdigest()[:16], "owns": owns,
+    "changed": {c: by_app.get(c, "") for c in sorted(transformed) if c in classes}}]  # "": a mod's, which the app's loader does not find
 (out / "index.json").write_text(json.dumps(index, indent=1) + "\n")
 images.publish(out)
 absent = changed - classes.keys()

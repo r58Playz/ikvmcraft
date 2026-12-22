@@ -194,7 +194,7 @@ internal static class MinecraftLauncher
 			Console.WriteLine(e);
 		}
 
-		IkvmClassImages.Load(IkvmWasm.FetchBase, plan.ClassPathJars);
+		IkvmClassImages.Load(IkvmWasm.FetchBase, plan.ClassPathJars, options.GameDirectoryPath);
 		var loader = new IkvmClassLoader(plan.ClassPathJars, bundleMatch.ActiveDlls, transformers);
 
 		java.lang.Thread.currentThread().setContextClassLoader(loader);

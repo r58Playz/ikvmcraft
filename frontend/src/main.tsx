@@ -8,6 +8,7 @@ import {
 	MinecraftAuthInfo,
 } from "./dotnet";
 import { dumpWasmJit } from "./dotnet/jitbench";
+import { launching, takeRestart, type Launch } from "./dotnet/classimages";
 import {
 	downloadFabricMinecraftVersionToOpfs,
 	isMinecraftVersionDownloaded,
@@ -108,6 +109,7 @@ function Runner(
 
 			this.downloadProgress = null;
 			this.loadState = "";
+			launching({ version, fabric });
 			await play(`${version}-fabric-${fabric}`, this.auth);
 		} catch (error) {
 			console.error("Minecraft launch failed", error);
@@ -397,6 +399,7 @@ function Launcher(
 		{
 			version: string;
 			fabric: string;
+			again?: Launch;
 			play: (info: MinecraftAuthInfo) => void;
 		},
 		{
@@ -500,6 +503,18 @@ function Launcher(
 		}
 		throw new Error("no auth");
 	};
+
+	// the page restarted the game: the player has pressed Play already
+	if (this.again) {
+		let pressed = false;
+		const press = (x: AuthState) => {
+			if (pressed || !(x.type === "done" || (import.meta.env.DEV && x.type !== "loading"))) return;
+			pressed = true;
+			this.play(authInfo());
+		};
+		use(this.authState).listen(press);
+		press(this.authState);
+	}
 
 	return (
 		<div>
@@ -665,8 +680,9 @@ function App(
 		}
 	>
 ) {
-	this.version = "26.4.1";
-	this.fabric = "0.20.1";
+	const again = takeRestart();
+	this.version = again?.version ?? "26.4.1";
+	this.fabric = again?.fabric ?? "0.20.1";
 
 	let play = async (info: MinecraftAuthInfo) => {
 		this.runner = (
@@ -680,6 +696,7 @@ function App(
 				<Launcher
 					version={use(this.version)}
 					fabric={use(this.fabric)}
+					again={again}
 					play={play}
 				/>
 			</div>

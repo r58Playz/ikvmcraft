@@ -80,6 +80,17 @@ public static class Emscripten
     }
 
     [DllImport("Emscripten")]
+    private static extern void class_images_event(string what, string images, string detail);
+    /// <summary>Tells the page which class images this start uses (frontend/src/dotnet/classimages.ts).</summary>
+    internal static void ClassImagesInUse(string images) => class_images_event("inUse", images, "");
+    /// <summary>Tells it that the game's process ends: 0, or it crashed.</summary>
+    internal static void GameEnded(int status) => class_images_event("ended", status.ToString(), "");
+    /// <summary>Tells it that one it left out would fit.</summary>
+    internal static void ClassImageFits(string image) => class_images_event("fits", image, "");
+    /// <summary>Tells it that one does not fit.</summary>
+    internal static void ClassImageConflict(string image, string detail) => class_images_event("conflict", image, detail);
+
+    [DllImport("Emscripten")]
     internal extern static int mount_opfs();
 
     public static void MountOpfs()

@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using System.Threading;
 using org.objectweb.asm;
@@ -13,6 +14,11 @@ using org.objectweb.asm;
 /// which jar on the class path. The jars stay on the class path, and the game's class loader reads, transforms and defines
 /// their classes as ever; IKVM takes the compiled class when the bytes are the ones it was compiled from. images/index.json,
 /// beside the app, lists them (build-images.py). IKVM_CLASS_IMAGES=0 translates everything.
+///
+/// IKVM compares a class with the image's when the class is defined. Compiled code reaches others of its image without that, so an
+/// image is used only where nothing it was made from has changed: IKVM itself, and for the game's also the game, Fabric, the mods'
+/// files and the mixins that apply. If a class differs all the same, the page is told, which starts the game again without the image
+/// (frontend/src/dotnet/classimages.ts).
 /// </summary>
 public static class IkvmClassImages
 {
@@ -21,11 +27,19 @@ public static class IkvmClassImages
 	/// <summary>
 	/// One image. Jar "*" is the game's: the classes of the jars that have no image, as they were defined (transformed and mixed)
 	/// in the session it was made from, and Owns, those a library's image does not have right for that reason. Changed are the classes a
-	/// library's image has as the app's transforms leave them, with the SHA-256 of that.
+	/// image has as the app's transforms leave them, with the SHA-256 of that (in the game's, from what the jar has: Mixin comes first).
+	/// Id and Size are the file's, Ikvm the build it was compiled against. Session and Mixins say what the game's was recorded with,
+	/// Against which files Refs are.
 	/// </summary>
-	sealed record Image(string Jar, string File, string[] Refs, string[] Owns = null, Dictionary<string, string> Changed = null);
+	sealed record Image(string Jar, string File, string[] Refs, string[] Owns = null, Dictionary<string, string> Changed = null,
+		string Id = null, long Size = 0, string Ikvm = null, string Session = null, string[] Mixins = null, string Against = null);
 
 	const string Game = "*";
+
+	static readonly bool recording = Environment.GetEnvironmentVariable("IKVM_CLASS_IMAGE_PRINT") == "1"; // for build-game-image.py
+	static string session = "";
+	static Image ofOtherMixins; // the game's, left out as other mixins applied when it was last used
+	const string ByMixins = "@mixins";
 
 	static Dictionary<string, Image> images = new(StringComparer.Ordinal);
 	static HashSet<string> owned = [];
@@ -34,7 +48,7 @@ public static class IkvmClassImages
 	/// <summary>
 	/// Reads which images there are for the jars of a class path.
 	/// </summary>
-	internal static void Load(string root, IEnumerable<string> classPathJars)
+	internal static void Load(string root, string[] classPathJars, string gameDirectory)
 	{
 		if (Environment.GetEnvironmentVariable("IKVM_CLASS_IMAGES") == "0")
 			return;
@@ -47,9 +61,47 @@ public static class IkvmClassImages
 
 			var jars = classPathJars.Select(Path.GetFileName).ToHashSet(StringComparer.Ordinal);
 			var wanted = Environment.GetEnvironmentVariable("IKVM_GAME_IMAGE");
-			var usable = index.Where(x => jars.Contains(x.Jar)).ToDictionary(x => Path.GetFileNameWithoutExtension(x.Jar), StringComparer.Ordinal);
-			if (index.FirstOrDefault(x => x.Jar == Game && x.File == wanted) is { } ofGame)
+			var ikvm = $"{typeof(IKVM.Runtime.JVM).Module.ModuleVersionId:N}-{typeof(java.lang.Object).Module.ModuleVersionId:N}";
+			session = SessionOf(classPathJars, gameDirectory);
+			if (recording)
+				Console.WriteLine($"[ClassImages] made with session={session}");
+
+			var refused = (Environment.GetEnvironmentVariable("IKVM_CLASS_IMAGES_REFUSED") ?? "").Split(' ').ToHashSet(StringComparer.Ordinal);
+			if (refused.Contains("*"))
+			{
+				Console.WriteLine("[ClassImages] none for this start");
+				return;
+			}
+
+			bool Fits(Image x)
+			{
+				var why = x.Ikvm != ikvm ? "was compiled for another IKVM"
+					: x.Jar == Game && x.Session != session ? "was made with another game, Fabric or mods"
+					: refused.Contains(Key(x)) ? "did not work here before"
+					: refused.Contains(Key(x) + ByMixins) ? "is for other mixins than applied last"
+					: null;
+				if (x.Jar == Game && refused.Contains(Key(x) + ByMixins))
+					ofOtherMixins = x;
+				if (why != null)
+					Console.WriteLine($"[ClassImages] {x.File} is not used: it {why}");
+				return why == null;
+			}
+
+			var usable = index.Where(x => jars.Contains(x.Jar) && Fits(x)).ToDictionary(x => Path.GetFileNameWithoutExtension(x.Jar), StringComparer.Ordinal);
+			if (index.FirstOrDefault(x => x.Jar == Game && x.File == wanted) is { } ofGame && Fits(ofGame))
 				usable.Add(Game, ofGame);
+
+			// the game's image has those classes of libraries that refer to it, but only of the ones that had an image when it was made
+			if (usable.TryGetValue(Game, out var made))
+			{
+				if (made.Refs.All(usable.ContainsKey) && made.Against == Hash(string.Join('\n', made.Refs.Select(x => usable[x].Id))))
+					usable = usable.Where(x => x.Key == Game || made.Refs.Contains(x.Key)).ToDictionary(StringComparer.Ordinal);
+				else
+				{
+					Console.WriteLine($"[ClassImages] {made.File} is not used: it was compiled against other images of the libraries");
+					usable.Remove(Game);
+				}
+			}
 
 			// an image is only right with the versions of the libraries it was compiled against
 			while (usable.FirstOrDefault(x => !x.Value.Refs.All(usable.ContainsKey)) is { Key: not null } image)
@@ -59,14 +111,51 @@ public static class IkvmClassImages
 			game = usable.TryGetValue(Game, out var of);
 			owned = [.. of?.Owns ?? []];
 			Console.WriteLine($"[ClassImages] {images.Count - (game ? 1 : 0)} of {jars.Count} jars have an image{(game ? $", the game {of.File}" : "")}");
-			if (Environment.GetEnvironmentVariable("IKVM_CLASS_IMAGE_PRINT") == "1") // for build-game-image.py
+			if (recording)
 				foreach (var name in images.Keys)
 					Console.WriteLine($"[ClassImages] using {name}");
+
+			// the game's alone, where there is one: it is the likelier to be at fault if the game does not start
+			Emscripten.ClassImagesInUse(string.Join(' ', images.Where(x => !game || x.Key == Game).Select(x => Key(x.Value))));
 		}
 		catch (Exception e)
 		{
 			Console.WriteLine($"[ClassImages] none: {e.Message}");
 		}
+	}
+
+	/// <summary>
+	/// What the page remembers an image by that does not work: the image and what it was used with.
+	/// </summary>
+	static string Key(Image image) => $"{image.File}@{image.Id}@{session}";
+
+	/// <summary>
+	/// The game, Fabric's loader and the mods a class path and game directory have. A library's name has its version; of the
+	/// others the size stands for the contents.
+	/// </summary>
+	static string SessionOf(string[] classPathJars, string gameDirectory)
+	{
+		var mods = Path.Combine(gameDirectory, "mods");
+		return Hash(string.Join('\n', classPathJars.Select(x => x.Contains("/libraries/", StringComparison.Ordinal) ? Path.GetFileName(x) : Sized(x))
+			.Concat(Directory.Exists(mods) ? Directory.GetFiles(mods, "*.jar").Order(StringComparer.Ordinal).Select(Sized) : [])));
+
+		static string Sized(string file) => $"{Path.GetFileName(file)} {new FileInfo(file).Length}";
+	}
+
+	static string Hash(string text) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(text)))[..16];
+
+	/// <summary>
+	/// A class of an image in use is not the one its loader has: the game may fail from here on, or go on with two versions of it.
+	/// </summary>
+	public static void Conflict(string image, string className) => Conflict(image, className, "");
+
+	static void Conflict(string image, string what, string kind)
+	{
+		if (!images.TryGetValue(image, out var of))
+			return;
+
+		Console.WriteLine($"[ClassImages] {of.File} does not fit this session: {what}");
+		Emscripten.ClassImageConflict(Key(of) + kind, what);
 	}
 
 	public static string ImageFor(string className, java.net.URL codeSource)
@@ -96,6 +185,12 @@ public static class IkvmClassImages
 			return null;
 
 		Emscripten.MountFetchFile(2, MountPoint + image.File);
+		if (new FileInfo(MountPoint + image.File).Length is var size && size != image.Size)
+		{
+			Console.WriteLine($"[ClassImages] {image.File} is not used: it has {size} bytes, not {image.Size}");
+			return null;
+		}
+
 		Emscripten.MountFetchFile(2, MountPoint + Path.ChangeExtension(image.File, ".classes")); // what the image has, read first
 		return MountPoint + image.File;
 	}
@@ -109,7 +204,7 @@ public static class IkvmClassImages
 	public static void KnotParentClassPath(java.util.Collection paths)
 	{
 		knotParentJars = paths.toArray().Select(x => Path.GetFileName(x.ToString())).ToHashSet(StringComparer.Ordinal);
-		if (!game && Environment.GetEnvironmentVariable("IKVM_CLASS_IMAGE_PRINT") == "1") // for build-game-image.py
+		if (!game && recording)
 		{
 			defined = new();
 			var thread = new java.lang.Thread(ikvm.runtime.Delegates.toRunnable(new ikvm.runtime.Delegates.RunnableDelegate(PrintUndefined))); // reflection asks which class calls it
@@ -127,16 +222,15 @@ public static class IkvmClassImages
 	/// </summary>
 	public static string[] ChangedByApp(string image)
 	{
-		if (image == Game)
-			return [];
-
 		var loader = IkvmClassLoader.LatestInstance;
-		var has = images.TryGetValue(image, out var of) ? of.Changed : null;
-		return [.. loader.TransformedClasses.Where(x => has == null || !has.TryGetValue(x, out var hash) || !Matches(x, hash))];
+		var has = images.TryGetValue(image, out var of) && of.Changed is { } changed ? changed : [];
+		// also those it has as a transform leaves them that is not in use. The game's lists all it has: any other is a library's, whose image answers
+		return [.. (image == Game ? [] : loader.TransformedClasses).Concat(has.Keys).Distinct().Where(x => !has.TryGetValue(x, out var hash) || !Matches(x, hash))];
 
 		bool Matches(string name, string hash)
 		{
-			var matches = loader.ReadTransformed(name) is { } bytes && Convert.ToHexStringLower(SHA256.HashData(bytes)) == hash;
+			// a mod's class this loader does not find: compared as Fabric's defines it
+			var matches = (loader.ReadTransformed(name) is { } bytes ? Convert.ToHexStringLower(SHA256.HashData(bytes)) : "") == hash;
 			if (!matches)
 				Console.WriteLine($"[ClassImages] {name} is not as {image} has it");
 			return matches;
@@ -147,7 +241,45 @@ public static class IkvmClassImages
 	/// The same for Fabric's loader, whose classes mods change too. With the game's image those are known: they are in it.
 	/// </summary>
 	public static string[] ChangedClasses(string image) =>
-		image == Game ? [] : [.. ChangedByApp(image), .. game ? [.. owned] : ChangedByMods(image)];
+		[.. ChangedByApp(image), .. image == Game ? [] : game ? [.. owned] : ChangedByMods(image)];
+
+	// Mixin's, once it has read the mods' configurations
+	static object processor;
+
+	/// <summary>
+	/// Mixin knows which mixins apply to which classes, and has changed none yet. Mods decide by their settings too, so the same
+	/// mods may not make the game's image right.
+	/// </summary>
+	public static void MixinsKnown(object of)
+	{
+		processor = of;
+		if (!game && !recording && ofOtherMixins == null)
+			return;
+
+		try
+		{
+			var text = new StringBuilder();
+			foreach (var config in ((java.util.List)Get(of, "configs")).toArray())
+			{
+				text.Append(Call(config, "getName")).Append(' ').Append(Call(config, "getPriority")).Append('\n');
+				foreach (var mixin in ((java.util.List)Get(config, "mixins")).toArray())
+					text.Append(Call(mixin, "getClassName")).Append(' ').Append(Call(mixin, "getPriority")).Append(' ').Append(Call(mixin, "getTargetClasses")).Append('\n');
+			}
+
+			var mixins = Hash(text.ToString());
+			if (recording)
+				Console.WriteLine($"[ClassImages] made with mixins={mixins}");
+			if (game && !images[Game].Mixins.Contains(mixins))
+				Conflict(Game, "other mixins apply", ByMixins);
+			if (ofOtherMixins?.Mixins.Contains(mixins) == true) // from the next start on
+				Emscripten.ClassImageFits(Key(ofOtherMixins) + ByMixins);
+		}
+		catch (Exception e)
+		{
+			Console.WriteLine($"[ClassImages] the mixins that apply are not known: {e}");
+			Conflict(Game, "the mixins that apply are not known", ByMixins);
+		}
+	}
 
 	/// <summary>
 	/// The classes mods mix into, which Mixin knows once it has read their configurations (before the first class it could change is
@@ -155,9 +287,7 @@ public static class IkvmClassImages
 	/// </summary>
 	static string[] ChangedByMods(string image)
 	{
-		var processor = Get(Get(Get(KnotLoader(), "delegate"), "mixinTransformer"), "processor");
-		var configs = (java.util.List)Get(processor, "configs");
-		if (configs == null || configs.isEmpty())
+		if (processor == null || Get(processor, "configs") is not java.util.List configs || configs.isEmpty())
 		{
 			Console.WriteLine($"[ClassImages] {image} is in use before Mixin's targets are known");
 			return [];
@@ -199,13 +329,13 @@ public static class IkvmClassImages
 			var knot = (java.lang.ClassLoader)KnotLoader();
 			java.lang.Thread.currentThread().setContextClassLoader(knot);
 			var of = Get(knot, "delegate");
-			while (early && !MixinsKnown(of))
+			while (early && processor == null)
 				Thread.Sleep(10);
 			var read = java.lang.Object.instancehelper_getClass(of).getDeclaredMethod("getPostMixinClassByteArray", typeof(string), java.lang.Boolean.TYPE);
 			read.setAccessible(true);
 
 			// a mixin is no class to load, but for those that are only accessors: Mixin fills them in
-			object[] mixins = [.. ((java.util.List)Get(Get(Get(of, "mixinTransformer"), "processor"), "configs")).toArray().SelectMany(x => ((java.util.List)Get(x, "mixins")).toArray())];
+			object[] mixins = [.. ((java.util.List)Get(processor, "configs")).toArray().SelectMany(x => ((java.util.List)Get(x, "mixins")).toArray())];
 			var accessors = mixins.Where(x => ((java.lang.Boolean)Call(x, "isLoadable")).booleanValue()).Select(x => (string)Call(x, "getClassName"));
 			// and those the app's own transforms change: of a class the game reaches in a world the jar has the original
 			string[] changed = [.. ChangedByMods("a recording").Concat(accessors).Concat(IkvmClassLoader.LatestInstance.TransformedClasses).Distinct()];
@@ -230,8 +360,9 @@ public static class IkvmClassImages
 				}
 			}
 
-			// for build-images.py, those of the libraries as the app alone changes them, whether they came from an image or not
+			// those the app changes as it alone does, whether they came from an image or not
 			var app = IkvmClassLoader.LatestInstance;
+			Console.WriteLine($"[ClassImages] transformed {string.Join(' ', app.TransformedClasses)}");
 			foreach (var name in app.TransformedClasses)
 				if (app.getResource(name.Replace('.', '/') + ".class")?.toString() is { } location && app.ReadTransformed(name) is { } bytes)
 					Print(2_000_000 + printed++, name, bytes, app.GetType().Name, location.Split("!/")[0].Replace("jar:", ""));
@@ -243,9 +374,6 @@ public static class IkvmClassImages
 			Console.WriteLine($"[ClassImages] the classes the session did not define are not known: {e}");
 		}
 	}
-
-	static bool MixinsKnown(object of) =>
-		Get(Get(of, "mixinTransformer"), "processor") is { } processor && Get(processor, "configs") is java.util.List configs && !configs.isEmpty();
 
 	// as IKVM prints those that are defined
 	static void Print(int id, string name, byte[] bytes, string loader, string location)
@@ -266,17 +394,25 @@ public static class IkvmClassImages
 		if (of == null)
 			return null;
 
-		var field = java.lang.Object.instancehelper_getClass(of).getDeclaredField(name);
-		field.setAccessible(true);
-		return field.get(of);
+		return fields.GetOrAdd((java.lang.Object.instancehelper_getClass(of), name), x =>
+		{
+			var field = x.Of.getDeclaredField(x.Name);
+			field.setAccessible(true);
+			return field;
+		}).get(of);
 	}
+
+	static readonly ConcurrentDictionary<(java.lang.Class Of, string Name), java.lang.reflect.Field> fields = new();
+	static readonly ConcurrentDictionary<(java.lang.Class Of, string Name), java.lang.reflect.Method> methods = new();
 
 	static object Call(object of, string name)
 	{
-		var type = of as java.lang.Class ?? java.lang.Object.instancehelper_getClass(of);
-		var method = type.getMethod(name);
-		method.setAccessible(true);
-		return method.invoke(of is java.lang.Class ? null : of);
+		return methods.GetOrAdd((of as java.lang.Class ?? java.lang.Object.instancehelper_getClass(of), name), x =>
+		{
+			var method = x.Of.getMethod(x.Name);
+			method.setAccessible(true);
+			return method;
+		}).invoke(of is java.lang.Class ? null : of);
 	}
 }
 
@@ -298,6 +434,7 @@ internal class ClassImagesIntoKnotTransform(string name, ClassWriter writer) : C
 		Forward("openImage", "(Ljava/lang/String;)Ljava/lang/String;", "OpenImage", 1);
 		Forward("changedClasses", "(Ljava/lang/String;)[Ljava/lang/String;", "ChangedClasses", 1);
 		Forward("imageLoader", "(Ljava/lang/String;)Ljava/lang/ClassLoader;", "KnotImageLoader", 1);
+		Forward("imageConflict", "(Ljava/lang/String;Ljava/lang/String;)V", "Conflict", 2);
 		base.visitEnd();
 	}
 
@@ -308,7 +445,7 @@ internal class ClassImagesIntoKnotTransform(string name, ClassWriter writer) : C
 		for (int i = 1; i <= args; i++)
 			mv.visitVarInsn(Opcodes.ALOAD, i);
 		mv.visitMethodInsn(Opcodes.INVOKESTATIC, "cli/IkvmClassImages", target, desc, false);
-		mv.visitInsn(Opcodes.ARETURN);
+		mv.visitInsn(desc.EndsWith('V') ? Opcodes.RETURN : Opcodes.ARETURN);
 		mv.visitMaxs(0, 0);
 		mv.visitEnd();
 	}
@@ -335,6 +472,44 @@ internal class KnotParentClassPathTransform(string name, ClassWriter writer) : C
 			base.visitCode();
 			visitVarInsn(Opcodes.ALOAD, 1);
 			visitMethodInsn(Opcodes.INVOKESTATIC, "cli/IkvmClassImages", "KnotParentClassPath", desc, false);
+		}
+	}
+}
+
+/// <summary>
+/// Tells IkvmClassImages when Mixin has read its configurations.
+/// </summary>
+internal class MixinsKnownTransform(string name, ClassWriter writer) : ClassVisitor(Opcodes.ASM9, writer)
+{
+	public static IkvmClassLoaderTransformer Transformer = () => (["org.spongepowered.asm.mixin.transformer.MixinProcessor"], typeof(MixinsKnownTransform));
+
+	private bool told;
+
+	public override MethodVisitor visitMethod(int access, string name, string desc, string signature, string[] exceptions)
+	{
+		var mv = base.visitMethod(access, name, desc, signature, exceptions);
+		return name == "prepareConfigs" && desc.EndsWith(")I", StringComparison.Ordinal) ? new Tell(mv, this) : mv;
+	}
+
+	public override void visitEnd()
+	{
+		if (!told)
+			Console.WriteLine($"[ClassImages] {name} has no prepareConfigs");
+		base.visitEnd();
+	}
+
+	class Tell(MethodVisitor mv, MixinsKnownTransform of) : MethodVisitor(Opcodes.ASM9, mv)
+	{
+		public override void visitInsn(int opcode)
+		{
+			if (opcode == Opcodes.IRETURN)
+			{
+				of.told = true;
+				visitVarInsn(Opcodes.ALOAD, 0);
+				visitMethodInsn(Opcodes.INVOKESTATIC, "cli/IkvmClassImages", "MixinsKnown", "(Ljava/lang/Object;)V", false);
+			}
+
+			base.visitInsn(opcode);
 		}
 	}
 }

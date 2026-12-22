@@ -9,7 +9,7 @@ frontend/public/images: a large one in parts, which frontend/src/dotnet/resource
 (split-resources.py). $IKVMC names another ikvmc.dll (it must be built from
 the same sources as the IKVM.Runtime that will read the image).
 """
-import argparse, concurrent.futures as cf, hashlib, io, json, re, shutil, struct, subprocess, sys, tempfile, zipfile
+import argparse, concurrent.futures as cf, hashlib, io, json, re, shutil, struct, subprocess, sys, tempfile, uuid, zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
@@ -110,6 +110,33 @@ def publish(images: Path) -> None:
             file.unlink()
 
 
+def mvid(assembly: Path) -> str:
+    """The id of a build of a .NET assembly: ECMA-335 II.25 (PE file, CLI header, metadata root) and II.24.2.6 (the Module table's Mvid)."""
+    d = assembly.read_bytes()
+    u16, u32 = lambda o: struct.unpack_from("<H", d, o)[0], lambda o: struct.unpack_from("<I", d, o)[0]
+    pe = u32(0x3C) + 4
+    optional = pe + 20
+    sections = [struct.unpack_from("<IIII", d, optional + u16(pe + 16) + 40 * i + 8) for i in range(u16(pe + 2))]
+    at = lambda rva: next(raw + rva - va for size, va, rawsize, raw in sections if va <= rva < va + max(size, rawsize))
+    root = at(u32(at(u32(optional + (96 if u16(optional) == 0x10B else 112) + 14 * 8)) + 8))
+    o, streams = root + 16 + u32(root + 12) + 4, {}
+    for _ in range(u16(o - 2)):
+        end = d.index(b"\0", o + 8)
+        streams[d[o + 8 : end].decode()] = root + u32(o)
+        o += 8 + (end - o - 8) // 4 * 4 + 4
+    tables = streams["#~"]
+    module = tables + 24 + 4 * bin(struct.unpack_from("<Q", d, tables + 8)[0]).count("1")
+    mvid_index = module + 2 + (4 if d[tables + 6] & 1 else 2)
+    index = u32(mvid_index) if d[tables + 6] & 2 else u16(mvid_index)
+    return uuid.UUID(bytes_le=d[streams["#GUID"] + 16 * (index - 1) :][:16]).hex
+
+
+def of_file(image: Path) -> dict:
+    """What the loader goes by to tell that a file is this image and fits the app's IKVM."""
+    return {"id": hashlib.sha256(image.read_bytes()).hexdigest()[:16], "size": image.stat().st_size,
+            "ikvm": "-".join(mvid(ROOT / "statics/ikvm" / x) for x in ("IKVM.Runtime.dll", "IKVM.Java.dll"))}
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("-o", "--out", type=Path, default=ROOT / "images")
@@ -170,7 +197,7 @@ def main() -> int:
 
     index_file = args.out / "index.json"
     index = {e["jar"]: e for e in (json.loads(index_file.read_text()) if index_file.exists() else []) if (args.out / e["file"]).exists()}
-    index |= {jar.name: {"jar": jar.name, "file": image(jar).name, "refs": sorted(r.stem for r in needs[jar]),
+    index |= {jar.name: {"jar": jar.name, "file": image(jar).name, **of_file(image(jar)), "refs": sorted(r.stem for r in needs[jar]),
                          "changed": {e[:-6].replace("/", "."): hashlib.sha256(d).hexdigest() for e, d in changed[jar].items()}} for jar in order if jar in done}
     index_file.write_text(json.dumps(list(index.values()), indent=1) + "\n")
     print(f"[images] {sum(map(len, changed.values()))} classes as the app changes them")

@@ -93,6 +93,16 @@ void classloader_debug(char* log) {
         _free($0);
     }, copy);
 }
+
+/* frontend/src/dotnet/classimages.ts, on the page's own thread */
+void class_images_event(const char *what, const char *images, const char *detail) {
+	MAIN_THREAD_ASYNC_EM_ASM(({
+		var a = [$0, $1, $2].map(function (p) { var s = UTF8ToString(p); _free(p); return s; });
+		var of = globalThis.ikvmcraftClassImages;
+		if (of) of[a[0]](a[1], a[2]);
+	}), strdup(what), strdup(images), strdup(detail));
+}
+
 void mono_interp_pgo_add_method (void *method);
 void ikvm_pgo_add_method (void *method) {
 	mono_interp_pgo_add_method(method);
@@ -153,6 +163,10 @@ extern void mono_trace_set_log_handler (MonoLogCallback callback, void *user_dat
 extern void mono_wasm_trace_logger (const char *log_domain, const char *log_level, const char *message, int fatal, void *user_data);
 
 static void ikvm_thread_log_forward (const char *log_domain, const char *log_level, const char *message, int fatal, void *user_data) {
+	// the runtime goes on after a fatal error, with whatever led to it: to the page the game has crashed
+	if (fatal)
+		class_images_event ("ended", "1", "");
+
 	// keep the runtime's existing behaviour (worker console + fatal handling) intact
 	mono_wasm_trace_logger (log_domain, log_level, message, fatal, user_data);
 

@@ -204,7 +204,19 @@ internal sealed class IkvmClassLoader : java.net.URLClassLoader, ikvm.lang.LinkT
 			}
 		}
 
-		return bytes;
+		return name == testChange ? WithField(bytes) : bytes;
+	}
+
+	// a test: defines the class of this name from other bytes than those a class image has, for a reason nothing knows of
+	private static readonly string testChange = Environment.GetEnvironmentVariable("IKVM_CLASS_IMAGE_TEST_CHANGE");
+
+	private static byte[] WithField(byte[] bytes)
+	{
+		org.objectweb.asm.ClassReader reader = new(bytes);
+		org.objectweb.asm.ClassWriter writer = new(reader, 0);
+		reader.accept(writer, 0);
+		writer.visitField(org.objectweb.asm.Opcodes.ACC_PUBLIC | org.objectweb.asm.Opcodes.ACC_STATIC | org.objectweb.asm.Opcodes.ACC_FINAL | org.objectweb.asm.Opcodes.ACC_SYNTHETIC, "ikvmcraft$test", "I", null, null).visitEnd();
+		return writer.toByteArray();
 	}
 
 	private static byte[] ReadAll(java.net.URL url)
@@ -306,6 +318,7 @@ internal sealed class IkvmClassLoader : java.net.URLClassLoader, ikvm.lang.LinkT
 	public string openImage(string image) => IkvmClassImages.OpenImage(image);
 	public string[] changedClasses(string image) => IkvmClassImages.ChangedByApp(image);
 	public java.lang.ClassLoader imageLoader(string image) => null;
+	public void imageConflict(string image, string className) => IkvmClassImages.Conflict(image, className);
 
 	internal string[] TransformedClasses => [.. classTransformers.SelectMany(x => x.Classes)];
 

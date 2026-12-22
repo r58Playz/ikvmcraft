@@ -7,6 +7,7 @@ import wispClientUrl from "../../node_modules/@mercuryworkshop/wisp-js/dist/wisp
 import { opfsInvalidate } from "../opfs";
 import { fetchResource } from "./resources.js";
 import { installIdleWorkerTrim } from "./idleworkers";
+import { ended, refusedImages, started as gameStarted } from "./classimages";
 
 const wasm: ModuleAPI = await eval(`import("/_framework/dotnet.js")`);
 const benchJar = (new URLSearchParams(location.search).get("jar") ?? "bench.jar").replace(/[^\w.-]/g, "");
@@ -279,6 +280,7 @@ async function startDotnet() {
 		.withEnvironmentVariable("IKVM_LAZY_CLASS_LOADING", "1")
 		.withEnvironmentVariable("IKVM_LAZY_INPLACE", "1")
 		.withEnvironmentVariable("IKVM_LAZY_SIG", "1")
+		.withEnvironmentVariable("IKVM_CLASS_IMAGES_REFUSED", refusedImages())
 
 		.withEnvironmentVariable("DOTNET_PROCESSOR_COUNT", String(Math.min(navigator.hardwareConcurrency || 4, 4)))
 		.withEnvironmentVariable("MONO_LOG_LEVEL", "debug")
@@ -415,10 +417,12 @@ export async function play(version: string, authInfo: MinecraftAuthInfo) {
 
 	let framecounts = [];
 	let lastframecount = 0;
+	let drawing = 0; // seconds with a new frame
 	setInterval(() => {
 		let framecount = presentedFrames((globalThis as any).wasm.Module);
 		dotnetState.fps = framecount - lastframecount;
 		framecounts.push(dotnetState.fps);
+		if (dotnetState.fps > 0 && ++drawing === 30) gameStarted();
 		lastframecount = framecount;
 
 		if (framecounts.length > 10) framecounts.shift();
@@ -432,7 +436,14 @@ export async function play(version: string, authInfo: MinecraftAuthInfo) {
 		await exports.IkvmWasm.RunJar(`/libsdl/${benchJar}`);
 	} else {
 		console.debug("Run...");
-		await exports.IkvmWasm.Run(version, authInfo.playerName, authInfo.uuid, authInfo.accessToken, authInfo.userType);
+		// the loader reports System.exit, which is how Minecraft leaves
+		try {
+			await exports.IkvmWasm.Run(version, authInfo.playerName, authInfo.uuid, authInfo.accessToken, authInfo.userType);
+			ended(0);
+		} catch (e) {
+			ended(1);
+			throw e;
+		}
 	}
 	console.debug("Exited");
 }

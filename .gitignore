@@ -12,3 +12,4 @@
 /jars/*
 !/jars/.gitkeep
 /.jvmdg
+__pycache__/

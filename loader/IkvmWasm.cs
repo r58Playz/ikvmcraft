@@ -211,6 +211,8 @@ static partial class IkvmWasm
         {
             Console.WriteLine($"[IKVM] running mc {version}");
             ApplyGameOptionOverrides();
+            // Minecraft leaves by System.exit, whether the player quits or it crashes: Run does not return then
+            AppDomain.CurrentDomain.ProcessExit += (_, _) => Emscripten.GameEnded(Environment.ExitCode);
 
             MinecraftLauncher.LaunchVanilla(new()
             {
@@ -226,6 +228,7 @@ static partial class IkvmWasm
 					InjectIkvmIntoKnotTransform.Transformer,
 					ClassImagesIntoKnotTransform.Transformer,
 					KnotParentClassPathTransform.Transformer,
+					MixinsKnownTransform.Transformer,
 
 					ThereAreNoBareClientsTransform.Transformer,
 
