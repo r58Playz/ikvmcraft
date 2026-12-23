@@ -261,6 +261,7 @@ IKVM.Java.Externs.java.lang.Thread+State, IKVM.Runtime	EnterInterruptibleWait	in
 IKVM.Java.Externs.java.lang.Thread+State, IKVM.Runtime	GetAndClearInterrupt	
 IKVM.Java.Externs.java.lang.Thread+State, IKVM.Runtime	LeaveInterruptibleWait	
 IKVM.Java.Externs.java.lang.Thread+State, IKVM.Runtime	SetStatus	int
+IKVM.Java.Externs.java.lang.Thread, IKVM.Runtime	GetState	java.lang.Thread
 IKVM.Java.Externs.java.lang.Thread, IKVM.Runtime	currentThread	
 IKVM.Java.Externs.java.lang.Thread, IKVM.Runtime	get_CurrentState	
 IKVM.Java.Externs.java.lang.Thread, IKVM.Runtime	get_FieldHolderAccessor	
@@ -297,6 +298,7 @@ IKVM.Java.Externs.jdk.internal.misc.Unsafe, IKVM.Runtime	getIntVolatile	object,o
 IKVM.Java.Externs.jdk.internal.misc.Unsafe, IKVM.Runtime	getLong	object,object,long
 IKVM.Java.Externs.jdk.internal.misc.Unsafe, IKVM.Runtime	getReference	object,object,long
 IKVM.Java.Externs.jdk.internal.misc.Unsafe, IKVM.Runtime	getShort	object,object,long
+IKVM.Java.Externs.jdk.internal.misc.Unsafe, IKVM.Runtime	objectFieldOffset0	object,java.lang.reflect.Field
 IKVM.Java.Externs.jdk.internal.misc.Unsafe, IKVM.Runtime	objectFieldOffset1	object,java.lang.Class,string
 IKVM.Java.Externs.jdk.internal.misc.Unsafe, IKVM.Runtime	park	object,bool,long
 IKVM.Java.Externs.jdk.internal.misc.Unsafe, IKVM.Runtime	putInt	object,object,long,int
@@ -724,6 +726,7 @@ IKVM.Runtime.ClassLiteral`1[[java.lang.Integer, IKVM.Java]], IKVM.Runtime	GetVal
 IKVM.Runtime.ClassLiteral`1[[java.lang.Integer, IKVM.Java]], IKVM.Runtime	get_Value	
 IKVM.Runtime.ClassLiteral`1[[java.lang.Long, IKVM.Java]], IKVM.Runtime	GetValue	
 IKVM.Runtime.ClassLiteral`1[[java.lang.Long, IKVM.Java]], IKVM.Runtime	get_Value	
+IKVM.Runtime.ClassLiteral`1[[java.lang.NoSuchFieldException, IKVM.Java]], IKVM.Runtime	get_Value	
 IKVM.Runtime.ClassLiteral`1[[java.lang.NoSuchMethodException, IKVM.Java]], IKVM.Runtime	GetValue	
 IKVM.Runtime.ClassLiteral`1[[java.lang.NoSuchMethodException, IKVM.Java]], IKVM.Runtime	get_Value	
 IKVM.Runtime.ClassLiteral`1[[java.lang.Object, IKVM.Java]], IKVM.Runtime	GetValue	
@@ -814,6 +817,8 @@ IKVM.Runtime.ClassLiteral`1[[org.lwjgl.system.libc.LibCString, ikvmc_lwjgl3]], I
 IKVM.Runtime.ClassLiteral`1[[org.lwjgl.system.libc.LibCString, ikvmc_lwjgl3]], IKVM.Runtime	get_Value	
 IKVM.Runtime.ClassLiteral`1[[org.lwjgl.system.libffi.LibFFI, ikvmc_lwjgl3]], IKVM.Runtime	GetValue	
 IKVM.Runtime.ClassLiteral`1[[org.lwjgl.system.libffi.LibFFI, ikvmc_lwjgl3]], IKVM.Runtime	get_Value	
+IKVM.Runtime.ClassLiteral`1[[org.lwjgl.system.linux.StaticLinkLoader, ikvmc_lwjgl3]], IKVM.Runtime	GetValue	
+IKVM.Runtime.ClassLiteral`1[[org.lwjgl.system.linux.StaticLinkLoader, ikvmc_lwjgl3]], IKVM.Runtime	get_Value	
 IKVM.Runtime.ClassLiteral`1[[sun.invoke.empty.Empty, IKVM.Java]], IKVM.Runtime	GetValue	
 IKVM.Runtime.ClassLiteral`1[[sun.invoke.empty.Empty, IKVM.Java]], IKVM.Runtime	get_Value	
 IKVM.Runtime.ClassLiteral`1[[sun.nio.ch.NativeThread, IKVM.Java]], IKVM.Runtime	GetValue	
@@ -960,6 +965,7 @@ IKVM.Runtime.ExceptionHelper, IKVM.Runtime	IsInstanceOfType	System.Exception,boo
 IKVM.Runtime.ExceptionHelper, IKVM.Runtime	IsNative	System.Reflection.MethodBase
 IKVM.Runtime.ExceptionHelper, IKVM.Runtime	MapException	System.Exception,bool,bool	System.Exception, System.Private.CoreLib
 IKVM.Runtime.ExceptionHelper, IKVM.Runtime	MapException	System.Exception,bool,bool	java.io.IOException, IKVM.Java
+IKVM.Runtime.ExceptionHelper, IKVM.Runtime	MapException	System.Exception,bool,bool	java.nio.file.NoSuchFileException, IKVM.Java
 IKVM.Runtime.ExceptionHelper, IKVM.Runtime	UnmapException	System.Exception
 IKVM.Runtime.ExceptionHelper, IKVM.Runtime	UnmapExceptionImpl	System.Exception
 IKVM.Runtime.ExceptionTableEntryComparer, IKVM.Runtime	Compare	IKVM.Runtime.ClassFile/Method/ExceptionTableEntry,IKVM.Runtime.ClassFile/Method/ExceptionTableEntry
@@ -1064,6 +1070,7 @@ IKVM.Runtime.JVM+Resolver, IKVM.Runtime	ResolveBaseAssembly
 IKVM.Runtime.JVM+Resolver, IKVM.Runtime	ResolveCoreType	string
 IKVM.Runtime.JVM+Resolver, IKVM.Runtime	ResolveRuntimeType	string
 IKVM.Runtime.JVM, IKVM.Runtime	GetPendingException	
+IKVM.Runtime.JVM, IKVM.Runtime	MangleResourceName	string
 IKVM.Runtime.JVM, IKVM.Runtime	NewAnnotationElementValue	java.lang.ClassLoader,java.lang.Class,object
 IKVM.Runtime.JVM, IKVM.Runtime	PersistableHash	string
 IKVM.Runtime.JVM, IKVM.Runtime	SafeGetEnvironmentVariable	string
@@ -1455,6 +1462,8 @@ IKVM.Runtime.RuntimeJavaType, IKVM.Runtime	GetImplementedInterfacesAsTypeWrapper
 IKVM.Runtime.RuntimeJavaType, IKVM.Runtime	GetInterfaces	System.Type
 IKVM.Runtime.RuntimeJavaType, IKVM.Runtime	GetMethod	string,string,bool
 IKVM.Runtime.RuntimeJavaType, IKVM.Runtime	GetMethods	
+IKVM.Runtime.RuntimeJavaType, IKVM.Runtime	GetSourceFileName	
+IKVM.Runtime.RuntimeJavaType, IKVM.Runtime	GetSourceLineNumber	System.Reflection.MethodBase,int
 IKVM.Runtime.RuntimeJavaType, IKVM.Runtime	ImplementsInterface	IKVM.Runtime.RuntimeJavaType
 IKVM.Runtime.RuntimeJavaType, IKVM.Runtime	IsAccessibleFrom	IKVM.Runtime.RuntimeJavaType
 IKVM.Runtime.RuntimeJavaType, IKVM.Runtime	IsAssignableTo	IKVM.Runtime.RuntimeJavaType
@@ -1878,6 +1887,7 @@ System.Buffers.BitmapCharSearchValues, System.Private.CoreLib	IndexOfAnyExcept	S
 System.Buffers.IndexOfAnyAsciiSearcher+DontNegate, System.Private.CoreLib	NegateIfNeeded	bool
 System.Buffers.IndexOfAnyAsciiSearcher+IndexOfAnyResultMapper`1[[System.Byte, System.Private.CoreLib]], System.Private.CoreLib	ScalarResult	T&,T&
 System.Buffers.IndexOfAnyAsciiSearcher+Negate, System.Private.CoreLib	NegateIfNeeded	bool
+System.Buffers.IndexOfAnyAsciiSearcher, System.Private.CoreLib	IndexOfAnyCore	byte&,int,System.Buffers.IndexOfAnyAsciiSearcher/AnyByteState&	System.Int32, System.Private.CoreLib	System.Buffers.IndexOfAnyAsciiSearcher+DontNegate, System.Private.CoreLib	System.Buffers.IndexOfAnyAsciiSearcher+IndexOfAnyResultMapper`1[[System.Byte, System.Private.CoreLib]], System.Private.CoreLib
 System.Buffers.IndexOfAnyAsciiSearcher, System.Private.CoreLib	SetBitmapBit	byte*,int
 System.Buffers.IndexOfAnyAsciiSearcher, System.Private.CoreLib	get_IsVectorizationSupported	
 System.Buffers.ProbabilisticMapState, System.Private.CoreLib	FastMod	char,uint,uint
@@ -1959,6 +1969,7 @@ System.Collections.Concurrent.ConcurrentDictionary`2+Node[[System.Type, System.P
 System.Collections.Concurrent.ConcurrentDictionary`2+Tables[[System.String, System.Private.CoreLib],[IKVM.Runtime.ClassImage, IKVM.Runtime]], System.Private.CoreLib	.ctor	System.Collections.Concurrent.ConcurrentDictionary`2/VolatileNode<TKey, TValue>[],object[],int[],System.Collections.Generic.IEqualityComparer`1<TKey>
 System.Collections.Concurrent.ConcurrentDictionary`2+Tables[[System.String, System.Private.CoreLib],[System.Byte, System.Private.CoreLib]], System.Private.CoreLib	.ctor	System.Collections.Concurrent.ConcurrentDictionary`2/VolatileNode<TKey, TValue>[],object[],int[],System.Collections.Generic.IEqualityComparer`1<TKey>
 System.Collections.Concurrent.ConcurrentDictionary`2+Tables[[System.String, System.Private.CoreLib],[System.ValueTuple`2[[System.String[], System.Private.CoreLib],[IKVM.Runtime.RuntimeClassLoader, IKVM.Runtime]], System.Private.CoreLib]], System.Private.CoreLib	.ctor	System.Collections.Concurrent.ConcurrentDictionary`2/VolatileNode<TKey, TValue>[],object[],int[],System.Collections.Generic.IEqualityComparer`1<TKey>
+System.Collections.Concurrent.ConcurrentDictionary`2[[System.IntPtr, System.Private.CoreLib],[System.Boolean, System.Private.CoreLib]], System.Private.CoreLib	AcquirePostFirstLock	System.Collections.Concurrent.ConcurrentDictionary`2/Tables<TKey, TValue>,int&
 System.Collections.Concurrent.ConcurrentDictionary`2[[System.IntPtr, System.Private.CoreLib],[System.Boolean, System.Private.CoreLib]], System.Private.CoreLib	GetBucketAndLock	System.Collections.Concurrent.ConcurrentDictionary`2/Tables<TKey, TValue>,int,uint&
 System.Collections.Concurrent.ConcurrentDictionary`2[[System.IntPtr, System.Private.CoreLib],[System.Boolean, System.Private.CoreLib]], System.Private.CoreLib	GetHashCode	System.Collections.Generic.IEqualityComparer`1<TKey>,TKey
 System.Collections.Concurrent.ConcurrentDictionary`2[[System.IntPtr, System.Private.CoreLib],[System.Boolean, System.Private.CoreLib]], System.Private.CoreLib	GrowTable	System.Collections.Concurrent.ConcurrentDictionary`2/Tables<TKey, TValue>,bool,bool
@@ -2043,6 +2054,7 @@ System.Collections.Concurrent.ConcurrentQueueSegment`1[[System.Object, System.Pr
 System.Collections.Concurrent.ConcurrentQueueSegment`1[[System.Object, System.Private.CoreLib]], System.Private.CoreLib	TryPeek	T&,bool
 System.Collections.Concurrent.ConcurrentQueue`1[[System.Object, System.Private.CoreLib]], System.Private.CoreLib	TryDequeue	T&
 System.Collections.Concurrent.ConcurrentQueue`1[[System.Object, System.Private.CoreLib]], System.Private.CoreLib	TryPeek	T&,bool
+System.Collections.Concurrent.ConcurrentQueue`1[[System.Object, System.Private.CoreLib]], System.Private.CoreLib	get_IsEmpty	
 System.Collections.DictionaryEntry, System.Private.CoreLib	get_Key	
 System.Collections.DictionaryEntry, System.Private.CoreLib	get_Value	
 System.Collections.Generic.ArraySortHelper`1[[IKVM.Runtime.ClassFile+Method+ExceptionTableEntry, IKVM.Runtime]], System.Private.CoreLib	IntroSort	System.Span`1<T>,int,System.Comparison`1<T>
@@ -2367,6 +2379,8 @@ System.Collections.Generic.List`1[[System.String, System.Private.CoreLib]], Syst
 System.Collections.Generic.List`1[[System.Threading.TimerQueue, System.Private.CoreLib]], System.Private.CoreLib	Add	T
 System.Collections.Generic.List`1[[System.Threading.TimerQueue, System.Private.CoreLib]], System.Private.CoreLib	get_Count	
 System.Collections.Generic.List`1[[System.Threading.TimerQueue, System.Private.CoreLib]], System.Private.CoreLib	get_Item	int
+System.Collections.Generic.List`1[[System.Type, System.Private.CoreLib]], System.Private.CoreLib	AddWithResize	T
+System.Collections.Generic.List`1[[System.Type, System.Private.CoreLib]], System.Private.CoreLib	Grow	int
 System.Collections.Generic.List`1[[System.UInt64, System.Private.CoreLib]], System.Private.CoreLib	Add	T
 System.Collections.Generic.List`1[[System.UInt64, System.Private.CoreLib]], System.Private.CoreLib	AddWithResize	T
 System.Collections.Generic.List`1[[System.UInt64, System.Private.CoreLib]], System.Private.CoreLib	FindAll	System.Predicate`1<T>
@@ -2377,6 +2391,7 @@ System.Collections.Generic.List`1[[System.UInt64, System.Private.CoreLib]], Syst
 System.Collections.Generic.List`1[[System.ValueTuple`2[[System.String[], System.Private.CoreLib],[System.Type, System.Private.CoreLib]], System.Private.CoreLib]], System.Private.CoreLib	System.Collections.Generic.IEnumerable<T>.GetEnumerator	
 System.Collections.Generic.List`1[[System.ValueTuple`3[[System.String, System.Private.CoreLib],[System.String[], System.Private.CoreLib],[java.lang.ClassLoader, IKVM.Java]], System.Private.CoreLib]], System.Private.CoreLib	GetEnumerator	
 System.Collections.Generic.List`1[[java.lang.StackTraceElement, IKVM.Java]], System.Private.CoreLib	AddWithResize	T
+System.Collections.Generic.List`1[[java.lang.StackTraceElement, IKVM.Java]], System.Private.CoreLib	Grow	int
 System.Collections.Generic.List`1[[java.lang.StackTraceElement, IKVM.Java]], System.Private.CoreLib	get_Item	int
 System.Collections.Generic.List`1[[java.lang.reflect.Constructor, IKVM.Java]], System.Private.CoreLib	.ctor	int
 System.Collections.Generic.List`1[[java.lang.reflect.Constructor, IKVM.Java]], System.Private.CoreLib	ToArray	
@@ -2504,6 +2519,7 @@ System.Environment, System.Private.CoreLib	get_TickCount
 System.Environment, System.Private.CoreLib	get_TickCount64	
 System.Exception, System.Private.CoreLib	.ctor	
 System.Exception, System.Private.CoreLib	.ctor	string
+System.Exception, System.Private.CoreLib	.ctor	string,System.Exception
 System.Exception, System.Private.CoreLib	set_HResult	int
 System.GC, System.Private.CoreLib	AllocateArray	int,bool	IKVM.Runtime.RuntimeJavaField, IKVM.Runtime
 System.GC, System.Private.CoreLib	AllocateArray	int,bool	System.Byte, System.Private.CoreLib
@@ -3079,6 +3095,7 @@ System.Reflection.MemberInfo, System.Private.CoreLib	op_Equality	System.Reflecti
 System.Reflection.Metadata.Ecma335.MetadataTokens, System.Reflection.Metadata	GetRowNumber	System.Reflection.Metadata.EntityHandle
 System.Reflection.Metadata.Ecma335.MetadataTokens, System.Reflection.Metadata	ToRowId	int
 System.Reflection.Metadata.TypeDefinitionHandle, System.Reflection.Metadata	op_Implicit	System.Reflection.Metadata.TypeDefinitionHandle
+System.Reflection.Metadata.TypeNameParserHelpers, System.Private.CoreLib	IndexOfNamespaceDelimiter	System.ReadOnlySpan`1<char>
 System.Reflection.MethodBase, System.Private.CoreLib	.ctor	
 System.Reflection.MethodBase, System.Private.CoreLib	GetParametersAsSpan	
 System.Reflection.MethodBase, System.Private.CoreLib	Invoke	object,object[]
@@ -3642,6 +3659,7 @@ System.Security.Cryptography.SHAManagedHashProvider+SHA256ManagedImplementation,
 System.Security.Cryptography.SHAManagedHashProvider+SHA256ManagedImplementation, System.Security.Cryptography	HashCore	byte[],int,int
 System.Security.Cryptography.SHAManagedHashProvider+SHA256ManagedImplementation, System.Security.Cryptography	Maj	uint,uint,uint
 System.Security.Cryptography.SHAManagedHashProvider+SHA256ManagedImplementation, System.Security.Cryptography	SHA256Expand	uint*
+System.Security.Cryptography.SHAManagedHashProvider+SHA256ManagedImplementation, System.Security.Cryptography	SHATransform	uint*,uint*,byte*
 System.Security.Cryptography.SHAManagedHashProvider+SHA256ManagedImplementation, System.Security.Cryptography	Sigma_0	uint
 System.Security.Cryptography.SHAManagedHashProvider+SHA256ManagedImplementation, System.Security.Cryptography	Sigma_1	uint
 System.Security.Cryptography.SHAManagedHashProvider+SHA256ManagedImplementation, System.Security.Cryptography	sigma_0	uint
@@ -3770,6 +3788,7 @@ System.String, System.Private.CoreLib	InternalSubString	int,int
 System.String, System.Private.CoreLib	IsNullOrEmpty	string
 System.String, System.Private.CoreLib	IsNullOrWhiteSpace	string
 System.String, System.Private.CoreLib	JoinCore	System.ReadOnlySpan`1<char>,System.Collections.Generic.IEnumerable`1<T>	System.String, System.Private.CoreLib
+System.String, System.Private.CoreLib	JoinCore	System.ReadOnlySpan`1<char>,System.ReadOnlySpan`1<object>
 System.String, System.Private.CoreLib	JoinCore	System.ReadOnlySpan`1<char>,System.ReadOnlySpan`1<string>
 System.String, System.Private.CoreLib	LastIndexOf	char
 System.String, System.Private.CoreLib	LastIndexOf	string
@@ -4073,10 +4092,12 @@ System.Threading.Lock+State, System.Private.CoreLib	SetIsLocked
 System.Threading.Lock+State, System.Private.CoreLib	TryLock	System.Threading.Lock
 System.Threading.Lock+State, System.Private.CoreLib	Unlock	System.Threading.Lock
 System.Threading.Lock+State, System.Private.CoreLib	get_HasAnyWaiters	
+System.Threading.Lock+State, System.Private.CoreLib	get_ShouldNonWaiterAttemptToAcquireLock	
 System.Threading.Lock+State, System.Private.CoreLib	op_Equality	System.Threading.Lock/State,System.Threading.Lock/State
 System.Threading.Lock, System.Private.CoreLib	EnterAndGetCurrentThreadId	
 System.Threading.Lock, System.Private.CoreLib	EnterScope	
 System.Threading.Lock, System.Private.CoreLib	Exit	int
+System.Threading.Lock, System.Private.CoreLib	TryEnter_Inlined	int
 System.Threading.LowLevelLifoSemaphore+Counts, System.Private.CoreLib	AddCountOfWaitersSignaledToWake	uint
 System.Threading.LowLevelLifoSemaphore+Counts, System.Private.CoreLib	DecrementSignalCount	
 System.Threading.LowLevelLifoSemaphore+Counts, System.Private.CoreLib	GetUInt16Value	byte
@@ -4087,6 +4108,8 @@ System.Threading.LowLevelLifoSemaphore, System.Private.CoreLib	HasWaitersToWake	
 System.Threading.LowLevelLifoSemaphore, System.Private.CoreLib	MaybeWakeWaiter	System.Threading.LowLevelLifoSemaphore/Counts
 System.Threading.LowLevelLifoSemaphore, System.Private.CoreLib	MaybeWakeWaiterSlow	System.Threading.LowLevelLifoSemaphore/Counts
 System.Threading.LowLevelLifoSemaphore, System.Private.CoreLib	Signal	
+System.Threading.LowLevelLifoSemaphore, System.Private.CoreLib	Wait	int
+System.Threading.LowLevelLifoSemaphore, System.Private.CoreLib	WaitAsWaiter	int
 System.Threading.LowLevelLifoSemaphore, System.Private.CoreLib	WaitSlow	int
 System.Threading.LowLevelLifoSemaphore, System.Private.CoreLib	WakeOne	
 System.Threading.LowLevelLifoSemaphore, System.Private.CoreLib	WakeOneCore	
@@ -4140,6 +4163,7 @@ System.Threading.PortableThreadPool+GateThread, System.Private.CoreLib	GetRunnin
 System.Threading.PortableThreadPool+ThreadCounts, System.Private.CoreLib	GetInt16Value	byte
 System.Threading.PortableThreadPool+ThreadCounts, System.Private.CoreLib	InterlockedCompareExchange	System.Threading.PortableThreadPool/ThreadCounts,System.Threading.PortableThreadPool/ThreadCounts
 System.Threading.PortableThreadPool+ThreadCounts, System.Private.CoreLib	SetInt16Value	int16,byte
+System.Threading.PortableThreadPool+ThreadCounts, System.Private.CoreLib	TryDecrementProcessingWork	
 System.Threading.PortableThreadPool+ThreadCounts, System.Private.CoreLib	TryIncrementProcessingWork	
 System.Threading.PortableThreadPool+ThreadCounts, System.Private.CoreLib	get_NumExistingThreads	
 System.Threading.PortableThreadPool+ThreadCounts, System.Private.CoreLib	get_NumProcessingWork	
@@ -4151,6 +4175,7 @@ System.Threading.PortableThreadPool+WorkerThread, System.Private.CoreLib	MaybeAd
 System.Threading.PortableThreadPool+WorkerThread, System.Private.CoreLib	WorkerDoWork	System.Threading.PortableThreadPool
 System.Threading.PortableThreadPool, System.Private.CoreLib	AdjustMaxWorkersActive	
 System.Threading.PortableThreadPool, System.Private.CoreLib	EnsureWorkerRequested	
+System.Threading.PortableThreadPool, System.Private.CoreLib	ShouldAdjustMaxWorkersActive	int
 System.Threading.SynchronizationContext, System.Private.CoreLib	get_Current	
 System.Threading.Tasks.Task, System.Private.CoreLib	get_IsCompleted	
 System.Threading.Tasks.TaskScheduler, System.Private.CoreLib	get_InternalCurrent	
@@ -4164,8 +4189,10 @@ System.Threading.Thread, System.Private.CoreLib	get_WaitInfo
 System.Threading.ThreadInt64PersistentCounter+ThreadLocalNode, System.Private.CoreLib	get_Count	
 System.Threading.ThreadPool, System.Private.CoreLib	EnsureWorkerRequested	
 System.Threading.ThreadPool, System.Private.CoreLib	get_EnableWorkerTracking	
+System.Threading.ThreadPoolWorkQueue+WorkStealingQueue, System.Private.CoreLib	LocalPop	
 System.Threading.ThreadPoolWorkQueue+WorkStealingQueue, System.Private.CoreLib	get_CanSteal	
 System.Threading.ThreadPoolWorkQueue+WorkStealingQueueList, System.Private.CoreLib	get_Queues	
+System.Threading.ThreadPoolWorkQueue, System.Private.CoreLib	Dequeue	System.Threading.ThreadPoolWorkQueueThreadLocals,bool&
 System.Threading.TimerQueue, System.Private.CoreLib	DeleteTimer	System.Threading.TimerQueueTimer
 System.Threading.TimerQueue, System.Private.CoreLib	EnsureTimerFiresBy	uint
 System.Threading.TimerQueue, System.Private.CoreLib	FireNextTimers	
@@ -4229,6 +4256,7 @@ System.Threading.WaitSubsystem+ThreadWaitInfo, System.Private.CoreLib	get_IsWait
 System.Threading.WaitSubsystem+WaitableObject, System.Private.CoreLib	SignalAutoResetEvent	
 System.Threading.WaitSubsystem+WaitableObject, System.Private.CoreLib	SignalEvent	System.Threading.WaitSubsystem/LockHolder&
 System.Threading.WaitSubsystem+WaitableObject, System.Private.CoreLib	Wait_Locked	System.Threading.WaitSubsystem/ThreadWaitInfo,int,bool,System.Threading.WaitSubsystem/LockHolder&
+System.Threading.WaitSubsystem+WaitableObject, System.Private.CoreLib	get_IsMutex	
 System.Threading.WaitSubsystem+WaitableObject, System.Private.CoreLib	set_WaitersHead	System.Threading.WaitSubsystem/ThreadWaitInfo/WaitedListNode
 System.Threading.WaitSubsystem+WaitableObject, System.Private.CoreLib	set_WaitersTail	System.Threading.WaitSubsystem/ThreadWaitInfo/WaitedListNode
 System.Threading.WaitSubsystem, System.Private.CoreLib	SetEvent	System.Threading.WaitSubsystem/WaitableObject
@@ -4648,6 +4676,7 @@ com.google.common.collect.ImmutableList, guava-33.6.0-jre	subList	int,int
 com.google.common.collect.ImmutableList, guava-33.6.0-jre	subListUnchecked	int,int
 com.google.common.collect.ImmutableMap+Builder, guava-33.6.0-jre	.ctor	
 com.google.common.collect.ImmutableMap+Builder, guava-33.6.0-jre	.ctor	int
+com.google.common.collect.ImmutableMap+Builder, guava-33.6.0-jre	build	
 com.google.common.collect.ImmutableMap+Builder, guava-33.6.0-jre	build	bool
 com.google.common.collect.ImmutableMap+Builder, guava-33.6.0-jre	buildKeepingLast	
 com.google.common.collect.ImmutableMap+Builder, guava-33.6.0-jre	buildOrThrow	
@@ -4669,6 +4698,7 @@ com.google.common.collect.ImmutableMap, guava-33.6.0-jre	entryOf	object,object
 com.google.common.collect.ImmutableMap, guava-33.6.0-jre	entrySet	
 com.google.common.collect.ImmutableMap, guava-33.6.0-jre	hashCode	
 com.google.common.collect.ImmutableMap, guava-33.6.0-jre	isEmpty	
+com.google.common.collect.ImmutableMap, guava-33.6.0-jre	of	
 com.google.common.collect.ImmutableMap, guava-33.6.0-jre	of	object,object
 com.google.common.collect.ImmutableMap, guava-33.6.0-jre	of	object,object,object,object,object,object
 com.google.common.collect.ImmutableMap, guava-33.6.0-jre	of	object,object,object,object,object,object,object,object
@@ -4693,6 +4723,7 @@ com.google.common.collect.ImmutableSet+Builder, guava-33.6.0-jre	build
 com.google.common.collect.ImmutableSet+Builder, guava-33.6.0-jre	copyIfNecessary	
 com.google.common.collect.ImmutableSet+CachingAsList, guava-33.6.0-jre	.ctor	
 com.google.common.collect.ImmutableSet+CachingAsList, guava-33.6.0-jre	asList	
+com.google.common.collect.ImmutableSet+EmptySetBuilderImpl, guava-33.6.0-jre	build	
 com.google.common.collect.ImmutableSet+RegularSetBuilderImpl, guava-33.6.0-jre	add	object
 com.google.common.collect.ImmutableSet+RegularSetBuilderImpl, guava-33.6.0-jre	ensureTableCapacity	int
 com.google.common.collect.ImmutableSet+RegularSetBuilderImpl, guava-33.6.0-jre	insertInHashTable	object
@@ -4700,6 +4731,7 @@ com.google.common.collect.ImmutableSet+RegularSetBuilderImpl, guava-33.6.0-jre	m
 com.google.common.collect.ImmutableSet+RegularSetBuilderImpl, guava-33.6.0-jre	rebuildHashTable	int,object[],int
 com.google.common.collect.ImmutableSet+SetBuilderImpl, guava-33.6.0-jre	addDedupedElement	object
 com.google.common.collect.ImmutableSet+SetBuilderImpl, guava-33.6.0-jre	ensureCapacity	int
+com.google.common.collect.ImmutableSet+SetBuilderImpl, guava-33.6.0-jre	review	
 com.google.common.collect.ImmutableSet, guava-33.6.0-jre	.ctor	
 com.google.common.collect.ImmutableSet, guava-33.6.0-jre	__<overridestub>java.util.Collection::stream	
 com.google.common.collect.ImmutableSet, guava-33.6.0-jre	__<overridestub>java.util.Set::isEmpty	
@@ -4960,6 +4992,7 @@ com.google.common.util.concurrent.Platform, guava-33.6.0-jre	get	com.google.comm
 com.google.common.util.concurrent.SettableFuture, guava-33.6.0-jre	set	object
 com.google.common.util.concurrent.Uninterruptibles, guava-33.6.0-jre	getUninterruptibly	java.util.concurrent.Future
 com.google.common.util.concurrent.internal.InternalFutureFailureAccess, failureaccess-1.0.3	.ctor	
+com.google.gson.FormattingStyle, gson-2.14.0	getIndent	
 com.google.gson.Gson, gson-2.14.0	fromJson	com.google.gson.JsonElement,com.google.gson.reflect.TypeToken
 com.google.gson.Gson, gson-2.14.0	fromJson	com.google.gson.JsonElement,java.lang.reflect.Type
 com.google.gson.Gson, gson-2.14.0	fromJson	com.google.gson.stream.JsonReader,com.google.gson.reflect.TypeToken
@@ -5057,6 +5090,7 @@ com.google.gson.internal.bind.JsonTreeReader, gson-2.14.0	peek
 com.google.gson.internal.bind.JsonTreeReader, gson-2.14.0	peekStack	
 com.google.gson.internal.bind.JsonTreeReader, gson-2.14.0	push	object
 com.google.gson.internal.bind.JsonTreeReader, gson-2.14.0	skipValue	
+com.google.gson.internal.bind.MapTypeAdapterFactory+Adapter, gson-2.14.0	read	com.google.gson.stream.JsonReader
 com.google.gson.internal.bind.ReflectiveTypeAdapterFactory, gson-2.14.0	getBoundFields	com.google.gson.Gson,com.google.gson.reflect.TypeToken,java.lang.Class,bool,bool
 com.google.gson.internal.bind.TreeTypeAdapter+GsonContextImpl, gson-2.14.0	deserialize	com.google.gson.JsonElement,java.lang.reflect.Type
 com.google.gson.internal.bind.TreeTypeAdapter, gson-2.14.0	read	com.google.gson.stream.JsonReader
@@ -5167,6 +5201,7 @@ com.ibm.icu.impl.UPropertyAliases, icu4j-78.3	findProperty	int
 com.ibm.icu.impl.UPropertyAliases, icu4j-78.3	findPropertyValueNameGroup	int,int
 com.ibm.icu.impl.UPropertyAliases, icu4j-78.3	getName	int,int
 com.ibm.icu.impl.UPropertyAliases, icu4j-78.3	getPropertyValueName	int,int,int
+com.ibm.icu.impl.UPropertyAliases, icu4j-78.3	load	java.nio.ByteBuffer
 com.ibm.icu.impl.UResource+Key, icu4j-78.3	internalSubString	int,int
 com.ibm.icu.impl.UResource+Key, icu4j-78.3	setBytes	byte[],int
 com.ibm.icu.impl.locale.AsciiUtil, icu4j-78.3	caseIgnoreMatch	string,string
@@ -5180,6 +5215,7 @@ com.ibm.icu.impl.locale.LSR+CachedDecoder, icu4j-78.3	decode	int
 com.ibm.icu.impl.locale.LSR+CachedDecoder, icu4j-78.3	toLanguage	int
 com.ibm.icu.impl.locale.LSR+CachedDecoder, icu4j-78.3	toRegion	int
 com.ibm.icu.impl.locale.LSR, icu4j-78.3	.ctor	string,string,string,int
+com.ibm.icu.impl.locale.LSR, icu4j-78.3	decodeInts	int[],string[]
 com.ibm.icu.impl.locale.LSR, icu4j-78.3	indexForRegion	string
 com.ibm.icu.impl.locale.LikelySubtags, icu4j-78.3	maximize	string,string,string,bool
 com.ibm.icu.lang.UCharacter, icu4j-78.3	getPropertyValueName	int,int,int
@@ -5231,6 +5267,7 @@ com.jcraft.jogg.Buffer, jorbis-0.0.17	read	int
 com.jcraft.jogg.Buffer, jorbis-0.0.17	read1	
 com.jcraft.jogg.Page, jorbis-0.0.17	checksum	
 com.jcraft.jogg.Page, jorbis-0.0.17	crc_entry	int
+com.jcraft.jogg.StreamState, jorbis-0.0.17	init	int
 com.jcraft.jogg.StreamState, jorbis-0.0.17	packetout	com.jcraft.jogg.Packet
 com.jcraft.jorbis.Block, jorbis-0.0.17	synthesis	com.jcraft.jogg.Packet
 com.jcraft.jorbis.CodeBook, jorbis-0.0.17	decode	com.jcraft.jogg.Buffer
@@ -5243,6 +5280,7 @@ com.jcraft.jorbis.DspState, jorbis-0.0.17	synthesis_read	int
 com.jcraft.jorbis.DspState, jorbis-0.0.17	window	int,int,int,int
 com.jcraft.jorbis.Floor1, jorbis-0.0.17	inverse1	com.jcraft.jorbis.Block,object,object
 com.jcraft.jorbis.Floor1, jorbis-0.0.17	inverse2	com.jcraft.jorbis.Block,object,object,single[]
+com.jcraft.jorbis.Floor1, jorbis-0.0.17	look	com.jcraft.jorbis.DspState,com.jcraft.jorbis.InfoMode,object
 com.jcraft.jorbis.Floor1, jorbis-0.0.17	render_line	int,int,int,int,single[]
 com.jcraft.jorbis.Floor1, jorbis-0.0.17	render_point	int,int,int,int,int
 com.jcraft.jorbis.Floor1, jorbis-0.0.17	unpack	com.jcraft.jorbis.Info,com.jcraft.jogg.Buffer
@@ -5525,6 +5563,7 @@ com.mojang.datafixers.util.Function5+__<>Anon2, datafixerupper-10.0.21	apply	obj
 com.mojang.datafixers.util.Function5+__<>Anon7, datafixerupper-10.0.21	.ctor	com.mojang.datafixers.util.Function5,object,object
 com.mojang.datafixers.util.Function5+__<>Anon7, datafixerupper-10.0.21	__<GetInstance>	com.mojang.datafixers.util.Function5,object,object
 com.mojang.datafixers.util.Function5+__<>Anon7, datafixerupper-10.0.21	apply	object,object,object
+com.mojang.datafixers.util.Function5, datafixerupper-10.0.21	<default>curry2	com.mojang.datafixers.util.Function5
 com.mojang.datafixers.util.Function5, datafixerupper-10.0.21	<piim>lambda$curry2$2	com.mojang.datafixers.util.Function5,object,object,object,object,object
 com.mojang.datafixers.util.Function5, datafixerupper-10.0.21	<piim>lambda$curry2$3	com.mojang.datafixers.util.Function5,object,object
 com.mojang.datafixers.util.Pair+__<>Anon0, datafixerupper-10.0.21	apply	object
@@ -5746,8 +5785,12 @@ com.mojang.serialization.DynamicOps, datafixerupper-10.0.21	<default>createDoubl
 com.mojang.serialization.DynamicOps, datafixerupper-10.0.21	<default>mergeToPrimitive	com.mojang.serialization.DynamicOps,object,object
 com.mojang.serialization.Encoder+1, datafixerupper-10.0.21	.ctor	com.mojang.serialization.Encoder,java.util.function.Function
 com.mojang.serialization.Encoder+1, datafixerupper-10.0.21	encode	object,com.mojang.serialization.DynamicOps,object
+com.mojang.serialization.Encoder+2+__<>Anon0, datafixerupper-10.0.21	.ctor	com.mojang.serialization.Encoder/2,com.mojang.serialization.DynamicOps,object
+com.mojang.serialization.Encoder+2+__<>Anon0, datafixerupper-10.0.21	__<GetInstance>	com.mojang.serialization.Encoder/2,com.mojang.serialization.DynamicOps,object
+com.mojang.serialization.Encoder+2+__<>Anon0, datafixerupper-10.0.21	apply	object
 com.mojang.serialization.Encoder+2, datafixerupper-10.0.21	.ctor	com.mojang.serialization.Encoder,java.util.function.Function
 com.mojang.serialization.Encoder+2, datafixerupper-10.0.21	encode	object,com.mojang.serialization.DynamicOps,object
+com.mojang.serialization.Encoder+2, datafixerupper-10.0.21	lambda$encode$0	com.mojang.serialization.DynamicOps,object,object
 com.mojang.serialization.Encoder, datafixerupper-10.0.21	<default>comap	com.mojang.serialization.Encoder,java.util.function.Function
 com.mojang.serialization.Encoder, datafixerupper-10.0.21	<default>encodeStart	com.mojang.serialization.Encoder,com.mojang.serialization.DynamicOps,object
 com.mojang.serialization.Encoder, datafixerupper-10.0.21	<default>fieldOf	com.mojang.serialization.Encoder,string
@@ -5764,16 +5807,19 @@ com.mojang.serialization.JsonOps+__<>Anon22, datafixerupper-10.0.21	accept	objec
 com.mojang.serialization.JsonOps, datafixerupper-10.0.21	<bridge>createBoolean	bool
 com.mojang.serialization.JsonOps, datafixerupper-10.0.21	<bridge>createList	java.util.stream.Stream
 com.mojang.serialization.JsonOps, datafixerupper-10.0.21	<bridge>createMap	java.util.stream.Stream
+com.mojang.serialization.JsonOps, datafixerupper-10.0.21	<bridge>createNumeric	java.lang.Number
 com.mojang.serialization.JsonOps, datafixerupper-10.0.21	<bridge>empty	
 com.mojang.serialization.JsonOps, datafixerupper-10.0.21	__<overridestub>com.mojang.serialization.DynamicOps::createBoolean	bool
 com.mojang.serialization.JsonOps, datafixerupper-10.0.21	__<overridestub>com.mojang.serialization.DynamicOps::createList	java.util.stream.Stream
 com.mojang.serialization.JsonOps, datafixerupper-10.0.21	__<overridestub>com.mojang.serialization.DynamicOps::createMap	java.util.stream.Stream
+com.mojang.serialization.JsonOps, datafixerupper-10.0.21	__<overridestub>com.mojang.serialization.DynamicOps::createNumeric	java.lang.Number
 com.mojang.serialization.JsonOps, datafixerupper-10.0.21	__<overridestub>com.mojang.serialization.DynamicOps::empty	
 com.mojang.serialization.JsonOps, datafixerupper-10.0.21	compressMaps	
 com.mojang.serialization.JsonOps, datafixerupper-10.0.21	createBoolean	bool
 com.mojang.serialization.JsonOps, datafixerupper-10.0.21	createDouble	double
 com.mojang.serialization.JsonOps, datafixerupper-10.0.21	createList	java.util.stream.Stream
 com.mojang.serialization.JsonOps, datafixerupper-10.0.21	createMap	java.util.stream.Stream
+com.mojang.serialization.JsonOps, datafixerupper-10.0.21	createNumeric	java.lang.Number
 com.mojang.serialization.JsonOps, datafixerupper-10.0.21	getBooleanValue	com.google.gson.JsonElement
 com.mojang.serialization.JsonOps, datafixerupper-10.0.21	getBooleanValue	object
 com.mojang.serialization.JsonOps, datafixerupper-10.0.21	getList	com.google.gson.JsonElement
@@ -5883,6 +5929,7 @@ com.mojang.serialization.codecs.ListCodec+DecoderState, datafixerupper-10.0.21	.
 com.mojang.serialization.codecs.ListCodec+DecoderState, datafixerupper-10.0.21	accept	object
 com.mojang.serialization.codecs.ListCodec+DecoderState, datafixerupper-10.0.21	build	
 com.mojang.serialization.codecs.ListCodec+DecoderState, datafixerupper-10.0.21	lambda$accept$1	com.mojang.datafixers.util.Pair
+com.mojang.serialization.codecs.ListCodec+DecoderState, datafixerupper-10.0.21	lambda$build$3	com.mojang.datafixers.util.Pair,com.mojang.datafixers.util.Unit
 com.mojang.serialization.codecs.ListCodec+__<>Anon2, datafixerupper-10.0.21	.ctor	com.mojang.serialization.codecs.ListCodec,com.mojang.serialization.DynamicOps
 com.mojang.serialization.codecs.ListCodec+__<>Anon2, datafixerupper-10.0.21	__<GetInstance>	com.mojang.serialization.codecs.ListCodec,com.mojang.serialization.DynamicOps
 com.mojang.serialization.codecs.ListCodec+__<>Anon2, datafixerupper-10.0.21	apply	object
@@ -5986,6 +6033,7 @@ com.sun.crypto.provider.AESCrypt, IKVM.Java	encryptBlock	byte[],int,byte[],int
 com.sun.crypto.provider.AESCrypt, IKVM.Java	getBlockSize	
 com.sun.crypto.provider.AESCrypt, IKVM.Java	implEncryptBlock	byte[],int,byte[],int
 com.sun.crypto.provider.AESCrypt, IKVM.Java	init	bool,string,byte[]
+com.sun.crypto.provider.AESCrypt, IKVM.Java	makeSessionKey	byte[]
 com.sun.crypto.provider.CounterMode, IKVM.Java	.ctor	com.sun.crypto.provider.SymmetricCipher
 com.sun.crypto.provider.CounterMode, IKVM.Java	crypt	byte[],int,int,byte[],int
 com.sun.crypto.provider.CounterMode, IKVM.Java	encrypt	byte[],int,int,byte[],int
@@ -6010,6 +6058,7 @@ com.sun.crypto.provider.GaloisCounterMode+GCMDecrypt, IKVM.Java	doFinal	java.nio
 com.sun.crypto.provider.GaloisCounterMode+GCMEncrypt, IKVM.Java	doFinal	java.nio.ByteBuffer,java.nio.ByteBuffer
 com.sun.crypto.provider.GaloisCounterMode+GCMEngine, IKVM.Java	.ctor	com.sun.crypto.provider.GaloisCounterMode,com.sun.crypto.provider.SymmetricCipher
 com.sun.crypto.provider.GaloisCounterMode+GCMEngine, IKVM.Java	getBufferedLength	
+com.sun.crypto.provider.GaloisCounterMode+GCMEngine, IKVM.Java	implGCMCrypt	java.nio.ByteBuffer,java.nio.ByteBuffer
 com.sun.crypto.provider.GaloisCounterMode+GCMEngine, IKVM.Java	overlapDetection	java.nio.ByteBuffer,java.nio.ByteBuffer
 com.sun.crypto.provider.GaloisCounterMode+GCMEngine, IKVM.Java	processAAD	
 com.sun.crypto.provider.GaloisCounterMode, IKVM.Java	checkInit	
@@ -6145,6 +6194,7 @@ ikvm.runtime.Util, IKVM.Java	getClassFromObject	object
 ikvm.runtime.Util, IKVM.Java	getClassFromTypeHandle	System.RuntimeTypeHandle
 ikvm.runtime.Util, IKVM.Java	mapException	System.Exception
 ikvm.runtime.Util, IKVM.Java	unmapException	System.Exception
+it.unimi.dsi.fastutil.Function, fastutil-8.5.18	<default>containsKey	it.unimi.dsi.fastutil.Function,object
 it.unimi.dsi.fastutil.HashCommon, fastutil-8.5.18	arraySize	int,single
 it.unimi.dsi.fastutil.HashCommon, fastutil-8.5.18	maxFill	int,single
 it.unimi.dsi.fastutil.HashCommon, fastutil-8.5.18	mix	int
@@ -6213,6 +6263,7 @@ it.unimi.dsi.fastutil.ints.Int2IntOpenHashMap, fastutil-8.5.18	insert	int,int,in
 it.unimi.dsi.fastutil.ints.Int2IntOpenHashMap, fastutil-8.5.18	put	int,int
 it.unimi.dsi.fastutil.ints.Int2ObjectAVLTreeMap+Entry, fastutil-8.5.18	.ctor	int,object
 it.unimi.dsi.fastutil.ints.Int2ObjectAVLTreeMap+Entry, fastutil-8.5.18	balance	
+it.unimi.dsi.fastutil.ints.Int2ObjectAVLTreeMap+Entry, fastutil-8.5.18	incBalance	
 it.unimi.dsi.fastutil.ints.Int2ObjectAVLTreeMap+Entry, fastutil-8.5.18	right	
 it.unimi.dsi.fastutil.ints.Int2ObjectAVLTreeMap+Entry, fastutil-8.5.18	succ	
 it.unimi.dsi.fastutil.ints.Int2ObjectAVLTreeMap+EntryIterator, fastutil-8.5.18	next	
@@ -6246,6 +6297,7 @@ it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap, fastutil-8.5.18	put	int,object
 it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap, fastutil-8.5.18	rehash	int
 it.unimi.dsi.fastutil.ints.IntAVLTreeSet+Entry, fastutil-8.5.18	.ctor	int
 it.unimi.dsi.fastutil.ints.IntAVLTreeSet+Entry, fastutil-8.5.18	balance	
+it.unimi.dsi.fastutil.ints.IntAVLTreeSet+Entry, fastutil-8.5.18	balance	int
 it.unimi.dsi.fastutil.ints.IntAVLTreeSet+Entry, fastutil-8.5.18	incBalance	
 it.unimi.dsi.fastutil.ints.IntAVLTreeSet+Entry, fastutil-8.5.18	succ	
 it.unimi.dsi.fastutil.ints.IntAVLTreeSet+SetIterator, fastutil-8.5.18	hasNext	
@@ -6460,6 +6512,7 @@ it.unimi.dsi.fastutil.objects.ObjectArrayList+1, fastutil-8.5.18	hasNext
 it.unimi.dsi.fastutil.objects.ObjectArrayList+1, fastutil-8.5.18	next	
 it.unimi.dsi.fastutil.objects.ObjectArrayList, fastutil-8.5.18	add	object
 it.unimi.dsi.fastutil.objects.ObjectArrayList, fastutil-8.5.18	grow	int
+it.unimi.dsi.fastutil.objects.ObjectArrayList, fastutil-8.5.18	initArrayFromCapacity	int
 it.unimi.dsi.fastutil.objects.ObjectArrayList, fastutil-8.5.18	size	
 it.unimi.dsi.fastutil.objects.ObjectArraySet, fastutil-8.5.18	add	object
 it.unimi.dsi.fastutil.objects.ObjectArraySet, fastutil-8.5.18	findKey	object
@@ -6538,6 +6591,7 @@ java.io.FileCleanable, IKVM.Java	register	java.io.FileDescriptor
 java.io.FileDescriptor+1, IKVM.Java	getAppend	java.io.FileDescriptor
 java.io.FileDescriptor, IKVM.Java	.ctor	
 java.io.FileDescriptor, IKVM.Java	attach	java.io.Closeable
+java.io.FileDescriptor, IKVM.Java	close0	
 java.io.FileDescriptor, IKVM.Java	registerCleanup	jdk.internal.ref.PhantomCleanable
 java.io.FileDescriptor, IKVM.Java	valid	
 java.io.FileInputStream, IKVM.Java	read	byte[],int,int
@@ -6695,6 +6749,7 @@ java.lang.Character, IKVM.Java	toUpperCase	int
 java.lang.Character, IKVM.Java	toUpperCaseEx	int
 java.lang.Character, IKVM.Java	valueOf	char
 java.lang.CharacterData, IKVM.Java	of	int
+java.lang.CharacterData00, IKVM.Java	.cctor	
 java.lang.CharacterDataLatin1, IKVM.Java	getProperties	int
 java.lang.CharacterDataLatin1, IKVM.Java	getPropertiesEx	int
 java.lang.CharacterDataLatin1, IKVM.Java	getType	int
@@ -6847,6 +6902,7 @@ java.lang.FdLibm+Sin, IKVM.Java	compute	double
 java.lang.FdLibm, IKVM.Java	__HI	double
 java.lang.FdLibm, IKVM.Java	__HI	double,int
 java.lang.FdLibm, IKVM.Java	__HI_LO	int,int
+java.lang.FdLibm, IKVM.Java	__LO	double
 java.lang.FdLibm, IKVM.Java	__LO	double,int
 java.lang.Float, IKVM.Java	.ctor	single
 java.lang.Float, IKVM.Java	compare	single,single
@@ -7036,7 +7092,10 @@ java.lang.StackStreamFactory, IKVM.Java	makeCallerFinder	java.lang.StackWalker
 java.lang.StackStreamFactory, IKVM.Java	toStackWalkMode	java.lang.StackWalker,int
 java.lang.StackTraceElement, IKVM.Java	.ctor	string,string,string,int
 java.lang.StackTraceElement, IKVM.Java	.ctor	string,string,string,string,string,string,int
+java.lang.StackTraceElement, IKVM.Java	dropClassLoaderName	
 java.lang.StackTraceElement, IKVM.Java	equals	object
+java.lang.StackTraceElement, IKVM.Java	getClassName	
+java.lang.StackTraceElement, IKVM.Java	isNativeMethod	
 java.lang.StackTraceElement, IKVM.Java	length	string
 java.lang.StackTraceElement, IKVM.Java	toString	
 java.lang.StackWalker, IKVM.Java	getCallerClass	ikvm.internal.CallerID
@@ -7318,6 +7377,7 @@ java.lang.Throwable, IKVM.Java	.ctor	string
 java.lang.Throwable, IKVM.Java	.ctor	string,System.Exception
 java.lang.Throwable, IKVM.Java	__<suppressFillInStackTrace>	
 java.lang.Throwable, IKVM.Java	__<unmap>	System.Exception
+java.lang.Throwable, IKVM.Java	fillInStackTrace	
 java.lang.Throwable, IKVM.Java	getCause	
 java.lang.Throwable, IKVM.Java	getMessage	
 java.lang.Throwable, IKVM.Java	getStackTrace	
@@ -7764,6 +7824,7 @@ java.math.BigInteger, IKVM.Java	stripLeadingZeroBytes	byte[],int,int
 java.math.BigInteger, IKVM.Java	stripLeadingZeroBytes	int,byte[],int,int
 java.math.BigInteger, IKVM.Java	stripLeadingZeroInts	int[],bool
 java.math.BigInteger, IKVM.Java	subtract	int[],int[]
+java.math.BigInteger, IKVM.Java	subtract	java.math.BigInteger
 java.math.BigInteger, IKVM.Java	testBit	int
 java.math.BigInteger, IKVM.Java	toByteArray	
 java.math.BigInteger, IKVM.Java	toMagArray	long
@@ -7984,6 +8045,7 @@ java.nio.HeapByteBuffer, IKVM.Java	slice
 java.nio.HeapCharBuffer, IKVM.Java	.ctor	char[],int,int,java.lang.foreign.MemorySegment
 java.nio.HeapCharBuffer, IKVM.Java	put	char
 java.nio.IntBuffer, IKVM.Java	get	int[],int,int
+java.nio.IntBuffer, IKVM.Java	getArray	int,int[],int,int
 java.nio.MappedByteBuffer, IKVM.Java	<bridge>flip	
 java.nio.MappedByteBuffer, IKVM.Java	<bridge>limit	int
 java.nio.MappedByteBuffer, IKVM.Java	<bridge>position	int
@@ -8109,6 +8171,7 @@ java.security.MessageDigest, IKVM.Java	update	byte[]
 java.security.MessageDigest, IKVM.Java	update	byte[],int,int
 java.security.MessageDigestSpi, IKVM.Java	.ctor	
 java.security.PKCS12Attribute, IKVM.Java	.ctor	string,string
+java.security.PKCS12Attribute, IKVM.Java	__<clinit>	
 java.security.PKCS12Attribute, IKVM.Java	encode	sun.security.util.ObjectIdentifier,string[]
 java.security.PKCS12Attribute, IKVM.Java	hashCode	
 java.security.ProtectionDomain, IKVM.Java	.ctor	java.security.CodeSource,java.security.PermissionCollection,java.lang.ClassLoader,java.security.Principal[]
@@ -8226,6 +8289,7 @@ java.time.temporal.ValueRange, IKVM.Java	getMinimum
 java.time.temporal.ValueRange, IKVM.Java	isValidValue	long
 java.time.zone.Ser, IKVM.Java	readEpochSec	java.io.DataInput
 java.time.zone.Ser, IKVM.Java	readOffset	java.io.DataInput
+java.time.zone.TzdbZoneRulesProvider, IKVM.Java	load	java.io.DataInputStream
 java.time.zone.ZoneOffsetTransition, IKVM.Java	getDateTimeAfter	
 java.time.zone.ZoneOffsetTransition, IKVM.Java	getDateTimeBefore	
 java.time.zone.ZoneOffsetTransition, IKVM.Java	getDurationSeconds	
@@ -8369,6 +8433,7 @@ java.util.ArrayList, IKVM.Java	isEmpty
 java.util.ArrayList, IKVM.Java	iterator	
 java.util.ArrayList, IKVM.Java	listIterator	
 java.util.ArrayList, IKVM.Java	listIterator	int
+java.util.ArrayList, IKVM.Java	nBits	int
 java.util.ArrayList, IKVM.Java	rangeCheckForAdd	int
 java.util.ArrayList, IKVM.Java	remove	int
 java.util.ArrayList, IKVM.Java	removeIf	java.util.function.Predicate
@@ -8510,6 +8575,7 @@ java.util.Collections+UnmodifiableRandomAccessList, IKVM.Java	subList	int,int
 java.util.Collections+UnmodifiableSet, IKVM.Java	.ctor	java.util.Set
 java.util.Collections, IKVM.Java	addAll	java.util.Collection,object[]
 java.util.Collections, IKVM.Java	binarySearch	java.util.List,object,java.util.Comparator
+java.util.Collections, IKVM.Java	disjoint	java.util.Collection,java.util.Collection
 java.util.Collections, IKVM.Java	emptyEnumeration	
 java.util.Collections, IKVM.Java	emptyIterator	
 java.util.Collections, IKVM.Java	emptyList	
@@ -9626,6 +9692,7 @@ java.util.stream.MatchOps+BooleanTerminalSink, IKVM.Java	.ctor	java.util.stream.
 java.util.stream.MatchOps+BooleanTerminalSink, IKVM.Java	begin	long
 java.util.stream.MatchOps+BooleanTerminalSink, IKVM.Java	cancellationRequested	
 java.util.stream.MatchOps+BooleanTerminalSink, IKVM.Java	end	
+java.util.stream.MatchOps+BooleanTerminalSink, IKVM.Java	getAndClearState	
 java.util.stream.MatchOps+MatchOp, IKVM.Java	.ctor	java.util.stream.StreamShape,java.util.stream.MatchOps/MatchKind,java.util.function.Supplier
 java.util.stream.MatchOps+MatchOp, IKVM.Java	evaluateSequential	java.util.stream.PipelineHelper,java.util.Spliterator
 java.util.stream.MatchOps+MatchOp, IKVM.Java	getOpFlags	
@@ -9650,7 +9717,12 @@ java.util.stream.Nodes+FixedNodeBuilder, IKVM.Java	build
 java.util.stream.Nodes+FixedNodeBuilder, IKVM.Java	end	
 java.util.stream.Nodes+IntSpinedNodeBuilder, IKVM.Java	.ctor	
 java.util.stream.Nodes+IntSpinedNodeBuilder, IKVM.Java	accept	int
+java.util.stream.Nodes+IntSpinedNodeBuilder, IKVM.Java	asPrimitiveArray	
+java.util.stream.Nodes+IntSpinedNodeBuilder, IKVM.Java	begin	long
+java.util.stream.Nodes+IntSpinedNodeBuilder, IKVM.Java	build	
 java.util.stream.Nodes+IntSpinedNodeBuilder, IKVM.Java	copyInto	int[],int
+java.util.stream.Nodes+IntSpinedNodeBuilder, IKVM.Java	copyInto	object,int
+java.util.stream.Nodes+IntSpinedNodeBuilder, IKVM.Java	end	
 java.util.stream.Nodes+SpinedNodeBuilder, IKVM.Java	.ctor	
 java.util.stream.Nodes+SpinedNodeBuilder, IKVM.Java	accept	object
 java.util.stream.Nodes+SpinedNodeBuilder, IKVM.Java	asArray	java.util.function.IntFunction
@@ -9662,6 +9734,7 @@ java.util.stream.Nodes+SpinedNodeBuilder, IKVM.Java	getChildCount
 java.util.stream.Nodes, IKVM.Java	builder	
 java.util.stream.Nodes, IKVM.Java	builder	long,java.util.function.IntFunction
 java.util.stream.Nodes, IKVM.Java	flatten	java.util.stream.Node,java.util.function.IntFunction
+java.util.stream.Nodes, IKVM.Java	flattenInt	java.util.stream.Node$OfInt
 java.util.stream.Nodes, IKVM.Java	intBuilder	
 java.util.stream.Nodes, IKVM.Java	intBuilder	long
 java.util.stream.PipelineHelper, IKVM.Java	.ctor	
@@ -9780,6 +9853,7 @@ java.util.stream.SortedOps, IKVM.Java	makeRef	java.util.stream.AbstractPipeline,
 java.util.stream.SpinedBuffer+1Splitr, IKVM.Java	.ctor	java.util.stream.SpinedBuffer,int,int,int,int
 java.util.stream.SpinedBuffer+1Splitr, IKVM.Java	characteristics	
 java.util.stream.SpinedBuffer+1Splitr, IKVM.Java	forEachRemaining	java.util.function.Consumer
+java.util.stream.SpinedBuffer+OfInt, IKVM.Java	.ctor	
 java.util.stream.SpinedBuffer+OfInt, IKVM.Java	accept	int
 java.util.stream.SpinedBuffer+OfInt, IKVM.Java	arrayLength	object
 java.util.stream.SpinedBuffer+OfInt, IKVM.Java	newArray	int
@@ -9787,6 +9861,7 @@ java.util.stream.SpinedBuffer+OfPrimitive, IKVM.Java	.ctor
 java.util.stream.SpinedBuffer+OfPrimitive, IKVM.Java	asPrimitiveArray	
 java.util.stream.SpinedBuffer+OfPrimitive, IKVM.Java	capacity	
 java.util.stream.SpinedBuffer+OfPrimitive, IKVM.Java	copyInto	object,int
+java.util.stream.SpinedBuffer+OfPrimitive, IKVM.Java	ensureCapacity	long
 java.util.stream.SpinedBuffer+OfPrimitive, IKVM.Java	preAccept	
 java.util.stream.SpinedBuffer, IKVM.Java	.ctor	
 java.util.stream.SpinedBuffer, IKVM.Java	accept	object
@@ -10002,6 +10077,7 @@ javax.crypto.Cipher, IKVM.Java	getTransform	java.security.Provider/Service,java.
 javax.crypto.Cipher, IKVM.Java	getTransforms	string
 javax.crypto.Cipher, IKVM.Java	tokenizeTransformation	string
 javax.crypto.JceSecurity+WeakIdentityWrapper, IKVM.Java	.ctor	java.security.Provider,java.lang.ref.ReferenceQueue
+javax.crypto.JceSecurity+WeakIdentityWrapper, IKVM.Java	__<clinit>	
 javax.crypto.JceSecurity+WeakIdentityWrapper, IKVM.Java	equals	object
 javax.crypto.JceSecurity+WeakIdentityWrapper, IKVM.Java	hashCode	
 javax.crypto.JceSecurity, IKVM.Java	canUseProvider	java.security.Provider
@@ -10406,9 +10482,12 @@ jdk.internal.event.Event, IKVM.Java	isEnabled
 jdk.internal.event.EventHelper, IKVM.Java	isLoggingSecurity	
 jdk.internal.event.SecurityProviderServiceEvent, IKVM.Java	isTurnedOn	
 jdk.internal.event.X509CertificateEvent, IKVM.Java	isTurnedOn	
+jdk.internal.icu.impl.CharTrie, IKVM.Java	unserialize	java.io.InputStream
 jdk.internal.icu.impl.Norm2AllModes+DecomposeNormalizer2, IKVM.Java	spanQuickCheckYes	java.lang.CharSequence
 jdk.internal.icu.impl.NormalizerImpl, IKVM.Java	decompose	java.lang.CharSequence,int,int,jdk.internal.icu.impl.NormalizerImpl/ReorderingBuffer
+jdk.internal.icu.impl.StringPrepDataReader, IKVM.Java	read	byte[],char[]
 jdk.internal.icu.impl.Trie2, IKVM.Java	createFromSerialized	java.nio.ByteBuffer
+jdk.internal.icu.impl.UCharacterProperty, IKVM.Java	.ctor	
 jdk.internal.icu.text.Normalizer2, IKVM.Java	normalize	java.lang.CharSequence
 jdk.internal.icu.text.NormalizerBase, IKVM.Java	normalize	string,java.text.Normalizer/Form
 jdk.internal.icu.text.NormalizerBase, IKVM.Java	normalize	string,jdk.internal.icu.text.NormalizerBase/Mode,int
@@ -10559,6 +10638,7 @@ jdk.internal.misc.Unsafe, IKVM.Java	park	bool,long
 jdk.internal.misc.Unsafe, IKVM.Java	pickPos	int,int
 jdk.internal.misc.Unsafe, IKVM.Java	putCharUnaligned	object,long,char
 jdk.internal.misc.Unsafe, IKVM.Java	putInt	object,long,int
+jdk.internal.misc.Unsafe, IKVM.Java	putIntOpaque	object,long,int
 jdk.internal.misc.Unsafe, IKVM.Java	putIntVolatile	object,long,int
 jdk.internal.misc.Unsafe, IKVM.Java	putLong	object,long,long
 jdk.internal.misc.Unsafe, IKVM.Java	putLongUnaligned	object,long,long
@@ -10719,6 +10799,7 @@ jdk.nio.zipfs.ZipFileSystem+ParentLookup, IKVM.Java	equals	object
 jdk.nio.zipfs.ZipFileSystem+ParentLookup, IKVM.Java	name	byte[],int
 jdk.nio.zipfs.ZipFileSystem, IKVM.Java	beginRead	
 jdk.nio.zipfs.ZipFileSystem, IKVM.Java	beginWrite	
+jdk.nio.zipfs.ZipFileSystem, IKVM.Java	buildNodeTree	
 jdk.nio.zipfs.ZipFileSystem, IKVM.Java	checkUTF8	byte[]
 jdk.nio.zipfs.ZipFileSystem, IKVM.Java	endRead	
 jdk.nio.zipfs.ZipFileSystem, IKVM.Java	endWrite	
@@ -10733,6 +10814,7 @@ jdk.nio.zipfs.ZipFileSystem, IKVM.Java	getInputStream	jdk.nio.zipfs.ZipFileSyste
 jdk.nio.zipfs.ZipFileSystem, IKVM.Java	getParentOff	byte[]
 jdk.nio.zipfs.ZipFileSystem, IKVM.Java	getPath	string,string[]
 jdk.nio.zipfs.ZipFileSystem, IKVM.Java	getString	byte[]
+jdk.nio.zipfs.ZipFileSystem, IKVM.Java	initCEN	
 jdk.nio.zipfs.ZipFileSystem, IKVM.Java	isDirectory	byte[]
 jdk.nio.zipfs.ZipFileSystem, IKVM.Java	iteratorOf	jdk.nio.zipfs.ZipPath,java.nio.file.DirectoryStream/Filter
 jdk.nio.zipfs.ZipFileSystem, IKVM.Java	makeParentDirs	jdk.nio.zipfs.ZipFileSystem/IndexNode,jdk.nio.zipfs.ZipFileSystem/IndexNode
@@ -10903,6 +10985,7 @@ org.apache.commons.io.IOUtils, commons-io-2.20.0	copyLarge	java.io.Reader,java.i
 org.apache.commons.io.IOUtils, commons-io-2.20.0	fill0	char[]
 org.apache.commons.io.IOUtils, commons-io-2.20.0	getScratchCharArray	
 org.apache.commons.io.IOUtils, commons-io-2.20.0	toString	java.io.Reader
+org.apache.commons.io.output.StringBuilderWriter, commons-io-2.20.0	.ctor	
 org.apache.commons.io.output.StringBuilderWriter, commons-io-2.20.0	close	
 org.apache.commons.io.output.StringBuilderWriter, commons-io-2.20.0	toString	
 org.apache.commons.io.output.StringBuilderWriter, commons-io-2.20.0	write	char[],int,int
@@ -11546,6 +11629,7 @@ org.lwjgl.system.Struct, ikvmc_lwjgl3	__member	int,int
 org.lwjgl.system.Struct, ikvmc_lwjgl3	__member	int,int,bool
 org.lwjgl.system.Struct, ikvmc_lwjgl3	__struct	int,int,org.lwjgl.system.Struct/Member[]
 org.lwjgl.system.Struct, ikvmc_lwjgl3	align	int,int
+org.lwjgl.system.ThreadLocalUtil, ikvmc_lwjgl3	setFunctionMissingAddresses	int
 org.lwjgl.system.ThreadLocalUtil, ikvmc_lwjgl3	setupAddressBuffer	org.lwjgl.PointerBuffer
 org.lwjgl.system.libc.LibCStdlib, ikvmc_lwjgl3	__<GetCallerID>0	
 org.lwjgl.system.libc.LibCStdlib, ikvmc_lwjgl3	nfree	long
@@ -11911,6 +11995,7 @@ org.objectweb.asm.tree.InsnList+InsnListIterator, asm-tree-9.10.1	hasNext
 org.objectweb.asm.tree.InsnList+InsnListIterator, asm-tree-9.10.1	next	
 org.objectweb.asm.tree.InsnList, asm-tree-9.10.1	accept	org.objectweb.asm.MethodVisitor
 org.objectweb.asm.tree.InsnList, asm-tree-9.10.1	add	org.objectweb.asm.tree.AbstractInsnNode
+org.objectweb.asm.tree.InsnList, asm-tree-9.10.1	toArray	
 org.objectweb.asm.tree.InsnList, ikvmc_asm-9.9	accept	org.objectweb.asm.MethodVisitor
 org.objectweb.asm.tree.InsnList, ikvmc_asm-9.9	add	org.objectweb.asm.tree.AbstractInsnNode
 org.objectweb.asm.tree.InsnList, ikvmc_asm-9.9	get	int
@@ -12447,6 +12532,7 @@ sun.security.provider.certpath.PolicyChecker, IKVM.Java	processPolicies	int,java
 sun.security.provider.certpath.PolicyNodeImpl, IKVM.Java	copyTree	sun.security.provider.certpath.PolicyNodeImpl
 sun.security.provider.certpath.PolicyNodeImpl, IKVM.Java	getPolicyNodesExpectedHelper	int,string,bool
 sun.security.provider.certpath.PolicyNodeImpl, IKVM.Java	prune	int
+sun.security.rsa.MGF1, IKVM.Java	generateAndXor	byte[],int,int,int,byte[],int
 sun.security.rsa.RSAKeyFactory, IKVM.Java	checkKeyAlgo	java.security.Key,string
 sun.security.rsa.RSAKeyFactory, IKVM.Java	checkKeyLengths	int,java.math.BigInteger,int,int
 sun.security.rsa.RSAKeyFactory, IKVM.Java	checkRSAProviderKeyLengths	int,java.math.BigInteger
@@ -12602,6 +12688,7 @@ sun.security.util.DerValue, IKVM.Java	getBitString
 sun.security.util.DerValue, IKVM.Java	getBitString	bool
 sun.security.util.DerValue, IKVM.Java	getBoolean	
 sun.security.util.DerValue, IKVM.Java	getDataBytes	
+sun.security.util.DerValue, IKVM.Java	getIA5String	
 sun.security.util.DerValue, IKVM.Java	getInteger	
 sun.security.util.DerValue, IKVM.Java	getIntegerInternal	byte
 sun.security.util.DerValue, IKVM.Java	getOID	
@@ -12624,6 +12711,7 @@ sun.security.util.DerValue, IKVM.Java	toDerInputStream
 sun.security.util.DerValue, IKVM.Java	toDigit	byte,string
 sun.security.util.DisabledAlgorithmConstraints+Constraint, IKVM.Java	permits	java.util.Set
 sun.security.util.DisabledAlgorithmConstraints+Constraints, IKVM.Java	getConstraints	string
+sun.security.util.DisabledAlgorithmConstraints+Constraints, IKVM.Java	permits	java.security.Key
 sun.security.util.DisabledAlgorithmConstraints+Constraints, IKVM.Java	permits	string,java.security.AlgorithmParameters
 sun.security.util.DisabledAlgorithmConstraints+Constraints, IKVM.Java	permits	string,sun.security.util.ConstraintsParameters,bool
 sun.security.util.DisabledAlgorithmConstraints+KeySizeConstraint, IKVM.Java	permits	java.security.AlgorithmParameters
@@ -12648,6 +12736,7 @@ sun.security.util.DomainName+Rules+RuleSet, IKVM.Java	match	string
 sun.security.util.DomainName+Rules+RuleSet, IKVM.Java	matchNormal	string,sun.security.util.DomainName/Rule
 sun.security.util.DomainName+Rules+RuleSet, IKVM.Java	matchWildcard	string,sun.security.util.DomainName/Rule
 sun.security.util.DomainName+Rules+RuleSet, IKVM.Java	numLabels	string
+sun.security.util.DomainName+Rules, IKVM.Java	.ctor	java.io.InputStream
 sun.security.util.DomainName+Rules, IKVM.Java	getRuleSet	int
 sun.security.util.ECKeySizeParameterSpec, IKVM.Java	.ctor	int
 sun.security.util.ECKeySizeParameterSpec, IKVM.Java	getKeySize	
@@ -12797,6 +12886,7 @@ sun.security.x509.CertificateVersion, IKVM.Java	compare	int
 sun.security.x509.CertificateVersion, IKVM.Java	construct	sun.security.util.DerValue
 sun.security.x509.CertificateX509Key, IKVM.Java	.ctor	sun.security.util.DerInputStream
 sun.security.x509.DNSName, IKVM.Java	.ctor	string,bool
+sun.security.x509.DistributionPoint, IKVM.Java	.ctor	sun.security.util.DerValue
 sun.security.x509.Extension, IKVM.Java	.ctor	
 sun.security.x509.Extension, IKVM.Java	.ctor	sun.security.util.DerValue
 sun.security.x509.Extension, IKVM.Java	getExtensionId	
@@ -12863,6 +12953,9 @@ sun.util.calendar.AbstractCalendar, IKVM.Java	getTimeOfDayValue	sun.util.calenda
 sun.util.calendar.AbstractCalendar, IKVM.Java	setTimeOfDay	sun.util.calendar.CalendarDate,int
 sun.util.calendar.BaseCalendar+Date, IKVM.Java	.ctor	java.util.TimeZone
 sun.util.calendar.BaseCalendar+Date, IKVM.Java	getCachedJan1	
+sun.util.calendar.BaseCalendar+Date, IKVM.Java	getCachedYear	
+sun.util.calendar.BaseCalendar+Date, IKVM.Java	hit	int
+sun.util.calendar.BaseCalendar+Date, IKVM.Java	setCache	int,long,int
 sun.util.calendar.BaseCalendar, IKVM.Java	getCalendarDateFromFixedDate	sun.util.calendar.CalendarDate,long
 sun.util.calendar.BaseCalendar, IKVM.Java	getDayOfWeekFromFixedDate	long
 sun.util.calendar.BaseCalendar, IKVM.Java	getDayOfYear	int,int,int
@@ -12908,6 +13001,7 @@ sun.util.calendar.ZoneInfoFile+ZoneOffsetTransitionRule, IKVM.Java	toEpochDay	in
 sun.util.calendar.ZoneInfoFile, IKVM.Java	addTrans	long[],int,int[],int,long,int,int
 sun.util.calendar.ZoneInfoFile, IKVM.Java	getStandardOffset	long[],int[],long
 sun.util.calendar.ZoneInfoFile, IKVM.Java	indexOf	int[],int,int,int
+sun.util.calendar.ZoneInfoFile, IKVM.Java	load	java.io.DataInputStream
 sun.util.calendar.ZoneInfoFile, IKVM.Java	readEpochSec	java.io.DataInput
 sun.util.calendar.ZoneInfoFile, IKVM.Java	readOffset	java.io.DataInput
 sun.util.locale.BaseLocale, IKVM.Java	.ctor	string,string,string,string
