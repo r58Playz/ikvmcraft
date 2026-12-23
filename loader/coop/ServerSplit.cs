@@ -28,7 +28,7 @@ public static class IkvmServerSplit
 
 	private const int Control = 1; // the ipc channel; the bridge has another
 
-	private enum Message : byte { ClientState, Halt, Call, Ask, Up, Status, Stopped, Answer }
+	private enum Message : byte { ClientState, Halt, Call, Ask, Up, Status, Halting, Stopped, Answer }
 
 	// the one split there can be: Minecraft has one integrated server at a time
 	private sealed class State
@@ -39,7 +39,9 @@ public static class IkvmServerSplit
 		public bool Resuming;           // the child's way into runServer
 		public object Minecraft;
 		public object[] ChunkMaps;      // in the order of the levels, which both sides have
-		public HashSet<object> Parts;   // the server, its levels and their chunk sources
+		public HashSet<object> Parts;   // the server, its levels, their chunk sources and those' chunk maps
+		public bool Halted;             // in the child: the page has said so
+		public bool Closing;            // the child is gone: the files of the frozen server's levels can be closed
 		public Bridge Bridge;
 		public byte[] LastClientState = [];
 		public volatile bool Up, Stopped;
@@ -117,11 +119,32 @@ public static class IkvmServerSplit
 	{
 		if (state is not { Child: false } s || !s.Parts.Contains(part))
 			return false;
-		Storage.SaveNow(s.Server);
+		if (!stopping)
+			Storage.SaveNow(s.Server);
+		return true;
+	}
+
+	[ThreadStatic] private static bool stopping;       // in Stop: the child is about to save everything
+
+	// MinecraftServer.halt. The child's server would stop by itself when its player leaves; when it does is the page's to say (Stop).
+	public static bool HaltInstead(object server)
+	{
+		if (state is not { Child: true, Halted: false } s || s.Server != server)
+			return false;
+		Send(s, Message.Halting);
 		return true;
 	}
 
 	public static bool IsFrozenPart(object part) => state is { Child: false } s && s.Parts.Contains(part);
+
+	// The parts of a frozen level that have files. The level itself is closed in Stop: mods watch that.
+	public static bool StaysOpen(object part) => state is { Child: false, Closing: false };
+
+	// for what does not say whose it is: the page has no other server
+	public static bool HasFrozenServer(object part) => state is { Child: false };
+
+	// SavedDataStorage.scheduleSave: null for the real one
+	public static java.util.concurrent.CompletableFuture SaveNothing(object storage) => HasFrozenServer(storage) ? java.util.concurrent.CompletableFuture.completedFuture(null) : null;
 
 	// SimpleRegionStorage.read: null for the real one
 	public static java.util.concurrent.CompletableFuture Read(object storage, object pos)
@@ -182,6 +205,7 @@ public static class IkvmServerSplit
 		Bridge.Prepare();
 		var minecraft = Mc.Get(Integrated, "minecraft", server);
 		var s = new State { Server = server, Minecraft = minecraft, ChunkMaps = Storage.ChunkMaps(server), Parts = new(ReferenceEqualityComparer.Instance) { server } };
+		s.Parts.UnionWith(s.ChunkMaps);
 		foreach (var level in Storage.Levels(server))
 		{
 			s.Parts.Add(level);
@@ -235,11 +259,7 @@ public static class IkvmServerSplit
 		bool halted = false;
 		while (!s.Ended.IsSet)
 		{
-			while (queue.poll() is java.lang.Runnable task)
-			{
-				try { task.run(); }
-				catch (Exception e) { ExceptionLogging.WriteException(e, "[split] a task of the frozen server failed"); }
-			}
+			RunTasks(queue);
 			var now = ClientState.Read(s.Minecraft);
 			if (!now.AsSpan().SequenceEqual(s.LastClientState))
 			{
@@ -249,6 +269,10 @@ public static class IkvmServerSplit
 			if (!halted && !running.getBoolean(s.Server))
 			{
 				halted = true;
+				// from here on a task runs on the thread that has it, and nobody waits for this one
+				Mc.Set(Server, "stopped", s.Server, java.lang.Boolean.TRUE);
+				RunTasks(queue);
+				Stop(s);
 				Send(s, Message.Halt);
 			}
 			// the queue unparks this thread
@@ -257,12 +281,15 @@ public static class IkvmServerSplit
 
 		int? code = Fork.Wait(s.Pid);
 		s.Bridge?.Close();
-		// what is left of stopServer: the child let go of its copies of these
-		foreach (var name in new[] { "resources", "storageSource" })
+		s.Closing = true;
+		foreach (var level in Storage.Levels(s.Server))
 		{
-			try { Mc.Call(Mc.Get(Server, name, s.Server), "close"); }
-			catch (Exception e) { ExceptionLogging.WriteException(e, $"[split] closing the frozen server's {name}"); }
+			Close(Storage.ChunkSource(level), "chunks");
+			Close(Mc.Get("net.minecraft.server.level.ServerLevel", "entityManager", level), "entities");
 		}
+		if (!halted)
+			foreach (var name in new[] { "resources", "storageSource" })
+				Close(Mc.Get(Server, name, s.Server), name);
 		Mc.Set(Server, "isSaving", s.Server, java.lang.Boolean.FALSE);
 		Mc.Set(Server, "stopped", s.Server, java.lang.Boolean.TRUE);
 		state = null;
@@ -275,6 +302,33 @@ public static class IkvmServerSplit
 		var report = Mc.Method("net.minecraft.CrashReport", "forThrowable", "(Ljava/lang/Throwable;Ljava/lang/String;)Lnet/minecraft/CrashReport;")
 			.invoke(null, [what, "Exception in the server's process"]);
 		Mc.Method(Integrated, "onServerCrash", "(Lnet/minecraft/CrashReport;)V").invoke(s.Server, [report]);
+	}
+
+	private static void RunTasks(java.util.Queue queue)
+	{
+		while (queue.poll() is java.lang.Runnable task)
+		{
+			try { task.run(); }
+			catch (Exception e) { ExceptionLogging.WriteException(e, "[split] a task of the frozen server failed"); }
+		}
+	}
+
+	private static void Close(object part, string what)
+	{
+		try { Mc.Call(part, "close"); }
+		catch (Exception e) { ExceptionLogging.WriteException(e, $"[split] closing the frozen server's {what}"); }
+	}
+
+	/* The end of the world, as the game itself goes about it: mods hear of it (they were told that the server starts, and that its
+	 * levels load, before the fork) while the child still answers for its files, which a map mod may be reading. Nothing is saved
+	 * here. The child stops afterwards, so that what mods write of a world in both is the child's in the end. */
+	private static void Stop(State s)
+	{
+		stopping = true;
+		try { Mc.Method(Server, "stopServer", "()V").invoke(s.Server); }
+		catch (Exception e) { ExceptionLogging.WriteException(e, "[split] stopping the frozen server"); }
+		stopping = false;
+		Mc.Set(Server, "isSaving", s.Server, java.lang.Boolean.TRUE);
 	}
 
 	private static void ParentControl(State s)
@@ -298,6 +352,10 @@ public static class IkvmServerSplit
 					break;
 				case Message.Answer:
 					Storage.Answered(r);
+					break;
+				case Message.Halting:
+					Mc.Set(Server, "running", s.Server, java.lang.Boolean.FALSE);
+					java.util.concurrent.locks.LockSupport.unpark((java.lang.Thread)Mc.Get(Server, "serverThread", s.Server));
 					break;
 				case Message.Stopped:
 					s.Crash = r.ReadBoolean() ? r.ReadString() : null;
@@ -355,6 +413,7 @@ public static class IkvmServerSplit
 					ClientState.Write(s.Minecraft, r);
 					break;
 				case Message.Halt:
+					s.Halted = true;
 					Mc.Method(Integrated, "halt", "(Z)V").invoke(s.Server, [java.lang.Boolean.FALSE]);
 					break;
 				case Message.Call:

@@ -10,9 +10,11 @@ internal class ServerSplitTransform(string name, ClassWriter writer) : ClassNode
 	private const string Server = "net.minecraft.server.MinecraftServer", Integrated = "net.minecraft.client.server.IntegratedServer",
 		Listener = "net.minecraft.server.network.ServerConnectionListener", ChunkCache = "net.minecraft.server.level.ServerChunkCache",
 		Level = "net.minecraft.server.level.ServerLevel", RegionStorage = "net.minecraft.world.level.chunk.storage.SimpleRegionStorage",
-		ClientPackets = "net.minecraft.client.multiplayer.ClientPacketListener", Connection = "net.minecraft.network.Connection";
+		ClientPackets = "net.minecraft.client.multiplayer.ClientPacketListener", Connection = "net.minecraft.network.Connection",
+		ChunkMap = "net.minecraft.server.level.ChunkMap", SavedData = "net.minecraft.world.level.storage.SavedDataStorage",
+		Entities = "net.minecraft.world.level.entity.PersistentEntitySectionManager";
 
-	private static readonly string[] Targets = [Server, Integrated, Listener, ChunkCache, Level, RegionStorage, ClientPackets];
+	private static readonly string[] Targets = [Server, Integrated, Listener, ChunkCache, Level, RegionStorage, ClientPackets, ChunkMap, SavedData, Entities];
 
 	private readonly string className = name;
 
@@ -27,6 +29,7 @@ internal class ServerSplitTransform(string name, ClassWriter writer) : ClassNode
 			{
 				case Server:
 					RunServer();
+					Instead(target, "halt", "(Z)V", "HaltInstead", true);
 					Instead(target, "saveEverything", "(ZZZ)Z", "SaveInstead", true);
 					Instead(target, "saveAllChunks", "(ZZZ)Z", "SaveInstead", true);
 					break;
@@ -44,11 +47,23 @@ internal class ServerSplitTransform(string name, ClassWriter writer) : ClassNode
 				case ChunkCache:
 					Instead(target, "save", "(Z)V", "SaveInstead", true);
 					Instead(target, "tick", "(Ljava/util/function/BooleanSupplier;Z)V", "IsFrozenPart", true);
+					Instead(target, "close", "()V", "StaysOpen", true);
 					GetChunk(Find(target, "getChunk", "(IILnet/minecraft/world/level/chunk/status/ChunkStatus;Z)Lnet/minecraft/world/level/chunk/ChunkAccess;"));
 					Holder(Find(target, "getVisibleChunkIfPresent", "(J)Lnet/minecraft/server/level/ChunkHolder;"));
 					break;
 				case Level:
 					Instead(target, "save", "(Lnet/minecraft/util/ProgressListener;ZZ)V", "SaveInstead", true);
+					break;
+				case ChunkMap:
+					Instead(target, "hasWork", "()Z", "IsFrozenPart", false);
+					break;
+				case SavedData:
+					InsteadOf(Find(target, "scheduleSave", "()Ljava/util/concurrent/CompletableFuture;"), c => c
+						.EmitMethod(Opcodes.INVOKESTATIC, Split, "SaveNothing", "(Ljava/lang/Object;)Ljava/util/concurrent/CompletableFuture;"));
+					break;
+				case Entities:
+					Instead(target, "saveAll", "()V", "HasFrozenServer", true);
+					Instead(target, "close", "()V", "StaysOpen", true);
 					break;
 				case RegionStorage:
 					InsteadOf(Find(target, "read", "(Lnet/minecraft/world/level/ChunkPos;)Ljava/util/concurrent/CompletableFuture;"), c => c
