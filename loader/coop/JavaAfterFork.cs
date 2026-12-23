@@ -5,9 +5,11 @@ using System.Reflection;
 
 // A forked child has one thread, and java.util.concurrent does not know: a pool counts workers that are gone, and a task goes
 // to one of them. Each pool that had workers is put back to having none, in place, since everybody has a reference to it. What
-// was queued stays queued; a task that a worker was blocked in is lost, as fork loses it.
+// was queued stays queued; a task that a worker was blocked in is lost, as fork loses it. Netty's event loops are the same: the
+// game keeps its groups from one world to the next.
 //
-// The fields are the JDK's (25) private ones, so this goes through .NET's reflection, which knows no modules.
+// The fields are the JDK's (25) private ones, so this goes through .NET's reflection, which knows no modules; netty's go through
+// Java's, by the game's class loader.
 internal static class JavaAfterFork
 {
 	private const BindingFlags Any = BindingFlags.Instance | BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly;
@@ -69,6 +71,10 @@ internal static class JavaAfterFork
 					again.start();
 					restarted.Add(t.getName());
 				}
+				else if (EventLoop(task, 3) is { } loop && pools.Add(loop))
+				{
+					Reset(loop);
+				}
 			}
 			catch (Exception e)
 			{
@@ -112,6 +118,52 @@ internal static class JavaAfterFork
 			typeof(java.util.concurrent.ThreadPoolExecutor).GetMethod("ensurePrestart", Any).Invoke(pool, []);
 	}
 
+	private const string Executor = "io.netty.util.concurrent.SingleThreadEventExecutor", GlobalExecutor = "io.netty.util.concurrent.GlobalEventExecutor",
+		IoLoop = "io.netty.channel.SingleThreadIoEventLoop", LocalHandler = "io.netty.channel.local.LocalIoHandler";
+
+	// The event loop that a thread's Runnable runs: it is wrapped once or twice (ThreadExecutorMap.apply, FastThreadLocalRunnable).
+	private static object EventLoop(object task, int depth)
+	{
+		if (!task.GetType().FullName.StartsWith("io.netty."))
+			return null;
+		foreach (var f in ikvm.runtime.Util.getClassFromObject(task).getDeclaredFields())
+		{
+			if (java.lang.reflect.Modifier.isStatic(f.getModifiers()) || f.getType().isPrimitive())
+				continue;
+			f.setAccessible(true);
+			var v = f.get(task);
+			if (v is null)
+				continue;
+			if (Mc.Class(Executor).isInstance(v) || Mc.Class(GlobalExecutor).isInstance(v))
+				return v;
+			if (depth > 1 && v is java.lang.Runnable inner && EventLoop(inner, depth - 1) is { } found)
+				return found;
+		}
+		return null;
+	}
+
+	// Its next task starts a thread, as the first one did. The channels that it had are not heard of again.
+	private static void Reset(object loop)
+	{
+		if (Mc.Class(GlobalExecutor).isInstance(loop))
+		{
+			Mc.Set(GlobalExecutor, "thread", loop, null);
+			ForgetTakers(Mc.Get(GlobalExecutor, "taskQueue", loop));
+			((java.util.concurrent.atomic.AtomicBoolean)Mc.Get(GlobalExecutor, "started", loop)).set(false);
+			return;
+		}
+		const int NotStarted = 1, ShuttingDown = 5;
+		Mc.Set(Executor, "thread", loop, null);
+		// a thread has this one for as long as it runs
+		Mc.Set(Executor, "processingLock", loop, new java.util.concurrent.locks.ReentrantLock());
+		ForgetTakers(Mc.Get(Executor, "taskQueue", loop));
+		if (Mc.Class(IoLoop).isInstance(loop) && Mc.Get(IoLoop, "ioHandler", loop) is { } handler && Mc.Class(LocalHandler).isInstance(handler))
+			Mc.Set(LocalHandler, "executionThread", handler, null);
+		var state = Mc.Field(Executor, "state");
+		if (state.getInt(loop) < ShuttingDown)
+			state.setInt(loop, NotStarted);
+	}
+
 	// A signal goes to the first who waits: somebody who is gone would keep it, and the lock with it.
 	private static void Forget(object condition)
 	{
@@ -121,6 +173,8 @@ internal static class JavaAfterFork
 
 	private static void ForgetTakers(object queue)
 	{
+		if (queue is not java.util.concurrent.BlockingQueue)
+			return; // nobody waits in it
 		if (queue is java.util.concurrent.SynchronousQueue)
 		{
 			var transferer = Get(queue, "transferer");
