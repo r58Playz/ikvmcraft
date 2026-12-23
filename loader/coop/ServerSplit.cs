@@ -40,7 +40,7 @@ public static class IkvmServerSplit
 		public object Minecraft;
 		public object[] ChunkMaps;      // in the order of the levels, which both sides have
 		public HashSet<object> Parts;   // the server, its levels, their chunk sources and those' chunk maps
-		public bool Halted;             // in the child: the page has said so
+		public bool Halted;             // in the child: the page has said so, or is gone
 		public bool Closing;            // the child is gone: the files of the frozen server's levels can be closed
 		public Bridge Bridge;
 		public byte[] LastClientState = [];
@@ -413,8 +413,7 @@ public static class IkvmServerSplit
 					ClientState.Write(s.Minecraft, r);
 					break;
 				case Message.Halt:
-					s.Halted = true;
-					Mc.Method(Integrated, "halt", "(Z)V").invoke(s.Server, [java.lang.Boolean.FALSE]);
+					ChildHalt(s);
 					break;
 				case Message.Call:
 				{
@@ -441,7 +440,16 @@ public static class IkvmServerSplit
 				}
 			}
 		}
-		// the page is gone, and this worker with it before long
+		// The page's program is gone: it failed, or its page is about to go and this worker with it. The world is still to be saved,
+		// and nobody will say so any more.
+		if (!s.Halted)
+			ChildHalt(s);
+	}
+
+	private static void ChildHalt(State s)
+	{
+		s.Halted = true;
+		Mc.Method(Integrated, "halt", "(Z)V").invoke(s.Server, [java.lang.Boolean.FALSE]);
 	}
 
 	// what the client shows of the server without a packet: the tick time on F3, and whether it is saving
