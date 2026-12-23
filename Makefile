@@ -61,6 +61,12 @@ serve: build
 publish: build
 	cd frontend && pnpm build
 
+# something to open from disk, without a server: frontend/dist-file/index.html and what is beside it, or with SINGLE=true that file alone.
+# It has to be the build without threads: make file COOP=true
+SINGLE?=false
+file: publish
+	cd frontend && pnpm exec node file/pack.mjs dist dist-file $(if $(filter true,$(SINGLE)),--single)
+
 serve-publish: publish
 	cd frontend && pnpm preview
 

@@ -23,6 +23,14 @@ NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR 
 4. run `make serve` to serve a DEVELOPMENT version that SHOULD NOT BE HOSTED PUBLICLY.
 5. run `make publish` to build a PRODUCTION version in `frontend/dist` folder.
 
+### without cross-origin isolation
+
+`make build COOP=true` (or `publish`) makes a build whose threads are coroutines on the browser's main thread (JSPI) instead of workers over a SharedArrayBuffer, so the page needs no COOP/COEP headers. It needs `statics/dotnet-coop`, which is dotnet-runtime's branch `wasm-jit-coop-11.0.0` built with `WasmCoopThreads=true`; no release has it yet. The browser needs JSPI; only Chrome has been tried.
+
+In this build the integrated server runs in a process of its own: when a world opens, the runtime forks into a worker that has a copy of the memory. The client keeps the server object it had at that moment, which no longer ticks, for the mods that look into it (minimaps read the world's name, folder and dimensions there). `?wj.IKVM_SERVER_SPLIT=0` keeps the server in the page. See `loader/coop`.
+
+`make file COOP=true` packs that build into `frontend/dist-file`: open its `index.html` from disk, no server needed. `SINGLE=true` puts everything into the one HTML file. Saves are kept in IndexedDB, since a `file://` page has no OPFS, and only one tab at a time can have them open.
+
 ## License
 ```
 r58Playz/ikvmcraft - modded Minecraft in the browser with mono-wasm and IKVM

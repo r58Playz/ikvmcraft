@@ -7,7 +7,8 @@ import wispClientUrl from "../../node_modules/@mercuryworkshop/wisp-js/dist/wisp
 import { opfsInvalidate } from "../opfs";
 import { fetchResource } from "./resources.js";
 
-const wasm: ModuleAPI = await eval(`import("/_framework/dotnet.js")`);
+// fileApp: the page was opened as a file, and frontend/file/boot.js has the modules
+const wasm: ModuleAPI = await ((globalThis as any).fileApp?.import ?? eval(`(url) => import(url)`))("/_framework/dotnet.js");
 const benchJar = (new URLSearchParams(location.search).get("jar") ?? "bench.jar").replace(/[^\w.-]/g, "");
 const dotnet = wasm.dotnet;
 // the build whose threads are coroutines on this thread (loader/coop): one CPU, whatever the machine has
@@ -309,7 +310,7 @@ export async function initDotnet(canvas: HTMLCanvasElement) {
 
 	console.debug("PreInit...");
 	await runtime.runMain();
-	const fetchbase = location.origin + location.pathname;
+	const fetchbase = new URL(".", location.href).href;
 	const sysProps: [string, string][] = [
 		["java.awt.headless", "true"],
 		["sodium.checks.issue2561", "false"],

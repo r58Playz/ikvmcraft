@@ -424,7 +424,8 @@ export function OpfsExplorer(
 									const blob = await (
 										x.entry as FileSystemFileHandle
 									).getFile();
-									const url = URL.createObjectURL(blob);
+									// file/store.js's are no Blobs
+									const url = URL.createObjectURL(blob instanceof Blob ? blob : new Blob([await (blob as File).arrayBuffer()]));
 									const a = document.createElement("a");
 									a.href = url;
 									a.download = x.name;

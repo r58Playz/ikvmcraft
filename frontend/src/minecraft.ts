@@ -263,7 +263,8 @@ async function downloadFetch(url: string, signal: AbortSignal, useWisp: boolean)
 	const init: RequestInit = { signal, cache: "no-store", redirect: "follow" };
 	if (target.origin === location.origin) return await fetch(target, init);
 	const prefix = DEV_PROXY_PREFIX_BY_HOST[target.hostname];
-	if (import.meta.env.DEV && !useWisp && prefix !== undefined) {
+	// a page opened as a file has no dev server to proxy for it
+	if (import.meta.env.DEV && location.protocol !== "file:" && !useWisp && prefix !== undefined) {
 		return await fetch(`${prefix}${target.pathname}${target.search}`, init);
 	}
 	return await client.fetch(target, init);

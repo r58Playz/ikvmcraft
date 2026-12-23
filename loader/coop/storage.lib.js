@@ -11,6 +11,8 @@
 //   A FORK (mono_wasm_fork) gives the child what fork gives a process: tables of its own whose entries are the parent's open
 //   files, over a port of its own to the same worker. What one of them has cached the other can write, so a file both may
 //   use is not cached by the parent while a child lives (see cached()).
+//   Where the browser has no OPFS for the page (one opened as a file), the app has another store under the same API: handles
+//   of its own, and a worker that answers what main() does, both behind globalThis.fileStore (frontend/file/store.js).
 #if JSPI && PTHREADS
 addToLibrary({
   $CoopStorage__deps: ["$Coop", "$wasmfsOPFSDirectoryHandles", "$wasmfsOPFSFileHandles", "$wasmfsOPFSAccessHandles", "$wasmfsOPFSBlobs", "emscripten_proxy_finish"],
@@ -80,7 +82,7 @@ addToLibrary({
 
     send(m, transfer, then) {
       if (!CoopStorage.worker) {
-        const w = new Worker(URL.createObjectURL(new Blob([`(${CoopStorage.source ?? CoopStorage.main.toString().replace(/^main/, "function")})()`], { type: "text/javascript" })), { name: "storage" });
+        const w = globalThis.fileStore?.port() ?? new Worker(URL.createObjectURL(new Blob([`(${CoopStorage.main.toString().replace(/^main/, "function")})()`], { type: "text/javascript" })), { name: "storage" });
         w.onerror = (e) => err("[storage] " + e.message);
         CoopStorage.connect(w);
       }
@@ -121,15 +123,18 @@ addToLibrary({
       },
       restore(v) {
         const S = CoopStorage;
+        // what a message made of handles that are the app's own
+        const handle = (h) => globalThis.fileStore && h ? fileStore.revive(h) : h;
+        const table = (t) => ({ allocated: t.allocated.map(handle), freelist: t.freelist });
         if (v.port) S.connect(v.port);
         S.seq = v.seq;
         S.unsafe = v.unsafe;
         // A log that is open on both sides is the parent's: its text would be written over at the offset it had here. What the
         // child logs also goes to the console, which the parent has.
-        for (const f of v.files) S.files.set(f.id, { ...f, blocks: new Map(), writes: 0, sink: /\.log$/.test(f.name) });
+        for (const f of v.files) S.files.set(f.id, { ...f, handle: handle(f.handle), blocks: new Map(), writes: 0, sink: /\.log$/.test(f.name) });
         Object.assign(wasmfsOPFSAccessHandles, { allocated: v.access.allocated.map((a) => a && { key: a.key, file: S.files.get(a.file), error: null }), freelist: v.access.freelist });
-        Object.assign(wasmfsOPFSDirectoryHandles, v.directories);
-        Object.assign(wasmfsOPFSFileHandles, v.fileHandles);
+        Object.assign(wasmfsOPFSDirectoryHandles, table(v.directories));
+        Object.assign(wasmfsOPFSFileHandles, table(v.fileHandles));
         Object.assign(wasmfsOPFSBlobs, v.blobs);
       },
       ended(pid) {
