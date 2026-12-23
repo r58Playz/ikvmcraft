@@ -60,6 +60,33 @@ static partial class IkvmWasm
 			File.CreateSymbolicLink($"/dlls/{dll.MappedName}", $"/fetchdlls/{dll.RealName}");
         }
     }
+
+    /// <summary>What IKVM reads of its home.</summary>
+    internal static void MountIkvm(string fetchbase)
+    {
+        Emscripten.MountFetch(0, fetchbase + "/image", "/ikvm");
+        Emscripten.MountFetchDir(0, "/ikvm/bin");
+        foreach (var lib in new[] { "zip", "nio", "net", "management", "management_ext", "prefs", "awt", "awt_headless", "fontmanager", "mlib_image", "lcms", "javajpeg" })
+            Emscripten.MountFetchFile(0, $"/ikvm/bin/lib{lib}.so");
+        Emscripten.MountFetchDir(0, "/ikvm/conf");
+        Emscripten.MountFetchFile(0, "/ikvm/conf/logging.properties");
+        Emscripten.MountFetchFile(0, "/ikvm/conf/net.properties");
+        Emscripten.MountFetchDir(0, "/ikvm/conf/security");
+        Emscripten.MountFetchFile(0, "/ikvm/conf/security/java.security");
+        Emscripten.MountFetchDir(0, "/ikvm/conf/security/policy");
+        Emscripten.MountFetchDir(0, "/ikvm/conf/security/policy/unlimited");
+        Emscripten.MountFetchFile(0, "/ikvm/conf/security/policy/unlimited/default_local.policy");
+        Emscripten.MountFetchFile(0, "/ikvm/conf/security/policy/unlimited/default_US_export.policy");
+        Emscripten.MountFetchDir(0, "/ikvm/lib");
+        Emscripten.MountFetchFile(0, "/ikvm/lib/tzdb.dat");
+        Emscripten.MountFetchDir(0, "/ikvm/lib/security");
+        Emscripten.MountFetchFile(0, "/ikvm/lib/security/cacerts");
+        Emscripten.MountFetchFile(0, "/ikvm/lib/security/blocked.certs");
+        Emscripten.MountFetchFile(0, "/ikvm/lib/security/public_suffix_list.dat");
+
+        File.WriteAllText("/ikvm.properties", "ikvm.home=/ikvm");
+    }
+
     [JSExport]
     internal static Task PreInit(string fetchbase, string[] jars, string[] rawDlls, JSObject props)
     {
@@ -74,26 +101,7 @@ static partial class IkvmWasm
             Directory.CreateDirectory(GameDirectoryPath);
             Directory.SetCurrentDirectory(GameDirectoryPath);
 
-            Emscripten.MountFetch(0, fetchbase + "/image", "/ikvm");
-            Emscripten.MountFetchDir(0, "/ikvm/bin");
-            foreach (var lib in new[] { "zip", "nio", "net", "management", "management_ext", "prefs", "awt", "awt_headless", "fontmanager", "mlib_image", "lcms", "javajpeg" })
-                Emscripten.MountFetchFile(0, $"/ikvm/bin/lib{lib}.so");
-            Emscripten.MountFetchDir(0, "/ikvm/conf");
-            Emscripten.MountFetchFile(0, "/ikvm/conf/logging.properties");
-            Emscripten.MountFetchFile(0, "/ikvm/conf/net.properties");
-            Emscripten.MountFetchDir(0, "/ikvm/conf/security");
-            Emscripten.MountFetchFile(0, "/ikvm/conf/security/java.security");
-            Emscripten.MountFetchDir(0, "/ikvm/conf/security/policy");
-            Emscripten.MountFetchDir(0, "/ikvm/conf/security/policy/unlimited");
-            Emscripten.MountFetchFile(0, "/ikvm/conf/security/policy/unlimited/default_local.policy");
-            Emscripten.MountFetchFile(0, "/ikvm/conf/security/policy/unlimited/default_US_export.policy");
-            Emscripten.MountFetchDir(0, "/ikvm/lib");
-            Emscripten.MountFetchFile(0, "/ikvm/lib/tzdb.dat");
-            Emscripten.MountFetchDir(0, "/ikvm/lib/security");
-            Emscripten.MountFetchFile(0, "/ikvm/lib/security/cacerts");
-            Emscripten.MountFetchFile(0, "/ikvm/lib/security/blocked.certs");
-            Emscripten.MountFetchFile(0, "/ikvm/lib/security/public_suffix_list.dat");
-
+            MountIkvm(fetchbase);
 			MountDlls(fetchbase, rawDlls);
 			FetchBase = fetchbase;
 
@@ -123,8 +131,6 @@ static partial class IkvmWasm
             Directory.CreateDirectory("/tmp/jna");
             File.WriteAllText("/tmp/jna/libjnidispatch.so", "");
             File.WriteAllText("/tmp/jna/libc.so.6", "");
-
-            File.WriteAllText("/ikvm.properties", "ikvm.home=/ikvm");
 
             AppContext.SetData("IKVM.Properties", "user.dir;sun.nio.fs.chdirAllowed");
             AppContext.SetData("user.dir", GameDirectoryPath);
@@ -206,6 +212,32 @@ static partial class IkvmWasm
         return extra;
     }
 
+    /// <summary>What the app changes of the classes it loads. A build makes class images of them so changed.</summary>
+    internal static IkvmClassLoaderTransformer[] AsmTransformers() =>
+    [
+		InjectIkvmIntoKnotTransform.Transformer,
+		ClassImagesIntoKnotTransform.Transformer,
+		KnotParentClassPathTransform.Transformer,
+		MixinsKnownTransform.Transformer,
+
+		ThereAreNoBareClientsTransform.Transformer,
+
+		LazyDfuTransform.Transformer,
+		NoJfrTransform.Transformer,
+		StableMixinIdsTransform.Transformer,
+		.. LazyFaceSturdyTransform.Enabled ? new[] { LazyFaceSturdyTransform.Transformer } : [],
+		.. BackgroundDataFixersTransform.Enabled ? new[] { BackgroundDataFixersTransform.Transformer } : [],
+
+		// BENCHMARK ONLY, off unless IKVM_DEFUSE_RANKED_AUTH=1: MCSR Ranked's account
+		// validation never reaches a terminal socket status under this net bridge, so the
+		// modded main screen never finishes and the harness kills the run. See
+		// Transforms/Bench/DefuseRankedAuth.cs. Conditional rather than always-listed
+		// because it changes what the game does.
+		.. DefuseRankedAuthTransform.Enabled
+			? new[] { DefuseRankedAuthTransform.Transformer }
+			: [],
+    ];
+
     [JSExport]
     internal static Task Run(string version, string playerName, string uuid, string accessToken, string userType)
     {
@@ -225,30 +257,7 @@ static partial class IkvmWasm
                 AssetsRootPath = "/libsdl/ikvmcraft/assets/",
                 GameDirectoryPath = GameDirectoryPath,
                 MinecraftOsName = "Emscripten",
-                AsmTransformers =
-                [
-					InjectIkvmIntoKnotTransform.Transformer,
-					ClassImagesIntoKnotTransform.Transformer,
-					KnotParentClassPathTransform.Transformer,
-					MixinsKnownTransform.Transformer,
-
-					ThereAreNoBareClientsTransform.Transformer,
-
-					LazyDfuTransform.Transformer,
-					NoJfrTransform.Transformer,
-					StableMixinIdsTransform.Transformer,
-					.. LazyFaceSturdyTransform.Enabled ? new[] { LazyFaceSturdyTransform.Transformer } : [],
-					.. BackgroundDataFixersTransform.Enabled ? new[] { BackgroundDataFixersTransform.Transformer } : [],
-
-					// BENCHMARK ONLY, off unless IKVM_DEFUSE_RANKED_AUTH=1: MCSR Ranked's account
-					// validation never reaches a terminal socket status under this net bridge, so the
-					// modded main screen never finishes and the harness kills the run. See
-					// Transforms/Bench/DefuseRankedAuth.cs. Conditional rather than always-listed
-					// because it changes what the game does.
-					.. DefuseRankedAuthTransform.Enabled
-						? new[] { DefuseRankedAuthTransform.Transformer }
-						: [],
-				],
+                AsmTransformers = AsmTransformers(),
 
 				PlayerName = playerName,
 				Uuid = uuid,

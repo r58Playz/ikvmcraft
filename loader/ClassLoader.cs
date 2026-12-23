@@ -181,7 +181,14 @@ internal sealed class IkvmClassLoader : java.net.URLClassLoader, ikvm.lang.LinkT
 		if (transformed.TryRemove(name, out var earlier) && bytes.AsSpan().SequenceEqual(earlier.From))
 			return earlier.To;
 
-		foreach (var (classes, visitorClass) in classTransformers)
+		bytes = Transform(classTransformers, name, bytes);
+		return name == testChange ? WithField(bytes) : bytes;
+	}
+
+	/// <summary>The class as the transformers for its name leave it.</summary>
+	internal static byte[] Transform(IEnumerable<(string[] Classes, Type Visitor)> transformers, string name, byte[] bytes)
+	{
+		foreach (var (classes, visitorClass) in transformers)
 		{
 			if (!classes.Any(x => name == x))
 				continue;
@@ -204,7 +211,7 @@ internal sealed class IkvmClassLoader : java.net.URLClassLoader, ikvm.lang.LinkT
 			}
 		}
 
-		return name == testChange ? WithField(bytes) : bytes;
+		return bytes;
 	}
 
 	// a test: defines the class of this name from other bytes than those a class image has, for a reason nothing knows of

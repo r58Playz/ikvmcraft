@@ -27,6 +27,8 @@
 		<WasmBuildNative>true</WasmBuildNative>
 		<WasmEnableThreads>true</WasmEnableThreads>
 		<WasmEnableSIMD>true</WasmEnableSIMD>
+		<!-- our JIT has no vectors and says so to the code it compiles. The interpreter has to give the same answer: a method that found them calls one that throws without -->
+		<WasmEnableSIMD Condition="'$(IkvmWasmManagedAot)' == 'false'">false</WasmEnableSIMD>
 		<WasmEnableExceptionHandling>true</WasmEnableExceptionHandling>
 		<WasmEnableWebcil>true</WasmEnableWebcil>
 		<WasmRunWasmOpt>$(IkvmWasmEnableWasmOpt)</WasmRunWasmOpt>
@@ -81,6 +83,14 @@
 
 		<AOTWhitelist Include="IKVM.ByteCode" />
 		<AOTWhitelist Include="System.Memory" />
+	</ItemGroup>
+
+	<!-- -p:IkvmWasmManagedAot=false: mono compiles nothing ahead of time. The runtime is still built and started as one that has AOT code
+	     (ENABLE_AOT, MONO_AOT_MODE_LLVMONLY_INTERP), which our JIT expects, so CoreLib stays in the set, with a profile that names none of its methods. -->
+	<ItemGroup Condition="'$(IkvmWasmManagedAot)' == 'false'">
+		<AOTWhitelist Remove="@(AOTWhitelist)" />
+		<AOTWhitelist Include="System.Private.CoreLib" />
+		<AOTProfile Include="System.Private.CoreLib" Profile="$(MSBuildProjectDirectory)/empty-corelib.aotprofile" />
 	</ItemGroup>
 
 	<!-- mirrors MonoAOTCompilerDefault{Aot,Process}Arguments from WasmApp.Common.targets.

@@ -1,3 +1,7 @@
 /*
 	Cross-Origin-Embedder-Policy: require-corp
 	Cross-Origin-Opener-Policy: same-origin
+
+# a code unit's name has its contents' hash; the browser keeps what it compiled of one only while it need not ask for it again
+/images/unit-*
+	Cache-Control: public, max-age=31536000, immutable

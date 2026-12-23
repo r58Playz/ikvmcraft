@@ -9,6 +9,10 @@ endif
 DOTNETFLAGS=--nodereuse:false -v n
 AOT?=true
 OPT?=false
+# the version of Minecraft, and of Fabric's loader for it, whose libraries are compiled ahead of time
+MINECRAFT?=26.2:0.19.5
+# 1: `make publish` also has the game images and saved game code there are (frontend/private): Mojang's code and mods', for a site of your own
+GAME_IMAGES?=
 
 statics:
 	mkdir statics
@@ -51,13 +55,25 @@ build: ikvmc-bundles
 	sed -i 's/this.appendULeb(32768)/this.appendULeb(65535)/' frontend/public/_framework/dotnet.runtime.*.js
 	python3 split-resources.py $(SPLITFLAGS)
 
-serve: build
+# The libraries as class images, and the JIT's code of them, of IKVM and of .NET: images/, and frontend/public/images of what may be in a site.
+# The app itself makes them, run in Node, so it is built before.
+images: build
+	python3 build-images.py --minecraft $(MINECRAFT)
+	python3 build-code.py
+ifeq ($(GAME_IMAGES),1)
+	python3 build-code.py $(patsubst images/%.methods,%,$(wildcard images/*.methods))
+endif
+
+serve: images
 	cd frontend && pnpm dev
 
 # without the main module's function names, which a profile needs and a player does not
 publish: SPLITFLAGS=--strip-names
-publish: build
+publish: images
 	cd frontend && pnpm build
+ifeq ($(GAME_IMAGES),1)
+	cp frontend/private/images/* frontend/dist/images/
+endif
 
 serve-publish: publish
 	cd frontend && pnpm preview
@@ -68,3 +84,5 @@ ikvmclean:
 	rm -rvf statics/ikvm {statics,jars}/ikvmc_*.{dll,pdb} {statics,jars}/*.aotprofile {statics,jars}/*.aotprofile.stamp loader/Generated.targets loader/ikvmc-manifest.g.json || true
 clean: dotnetclean ikvmclean
 	rm -rvf statics || true
+
+.PHONY: ikvmc-bundles deps build images serve publish serve-publish dotnetclean ikvmclean clean

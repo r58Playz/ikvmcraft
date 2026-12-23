@@ -8,6 +8,7 @@
 /statics
 /frontend/public/image
 /frontend/public/images
+/frontend/private
 /images
 /jars/*
 !/jars/.gitkeep

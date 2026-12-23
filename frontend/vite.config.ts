@@ -3,6 +3,8 @@ import basicSsl from "@vitejs/plugin-basic-ssl";
 import { server as wisp, logging as wispLogging } from "@mercuryworkshop/wisp-js/server";
 import type { IncomingMessage } from "node:http";
 import type { Duplex } from "node:stream";
+import { createReadStream, statSync } from "node:fs";
+import { join, resolve, sep } from "node:path";
 
 wisp.options.allow_private_ips = true;
 wisp.options.allow_loopback_ips = true;
@@ -60,20 +62,38 @@ const proxy = Object.fromEntries(
 	]),
 );
 
-// A code unit's name has its contents' hash. The browser keeps what it compiled of one only while it need not ask for it again.
-const keepUnits = () => ({
-	name: "keep-units",
+// private/ is laid over public/ while developing, and is never in a build: the game's own code and its mods' (images/, build-game-image.py), saved
+// code made of it, and the harness's benchmarks. `make publish GAME_IMAGES=1` puts its images in.
+const PRIVATE = resolve(import.meta.dirname, "private");
+const TYPES: Record<string, string> = { wasm: "application/wasm", json: "application/json", jar: "application/java-archive" };
+
+const privateFiles = () => ({
+	name: "private-files",
 	configureServer(server: any) {
 		server.middlewares.use((req: any, res: any, next: () => void) => {
-			if (/^\/images\/[^/?]+\.[0-9a-f]{12}\.wasm$/.test(req.url ?? ""))
-				res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
-			next();
+			const path = decodeURIComponent((req.url ?? "/").split("?")[0]);
+			// a code unit's name has its contents' hash; the browser keeps what it compiled of one only while it need not ask for it again
+			if (/^\/images\/[^/]+\.[0-9a-f]{12}\.wasm$/.test(path)) res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
+
+			const file = join(PRIVATE, path);
+			const stat = file.startsWith(PRIVATE + sep) && (req.method === "GET" || req.method === "HEAD") ? statSync(file, { throwIfNoEntry: false }) : undefined;
+			if (!stat?.isFile()) return next();
+
+			const tag = `W/"${stat.size}-${Math.trunc(stat.mtimeMs)}"`;
+			res.setHeader("ETag", tag);
+			if (!res.hasHeader("Cache-Control")) res.setHeader("Cache-Control", "no-cache");
+			res.setHeader("Cross-Origin-Embedder-Policy", "require-corp"); // vite sets these on its own answers only
+			res.setHeader("Cross-Origin-Opener-Policy", "same-origin");
+			if (req.headers["if-none-match"] === tag) return res.writeHead(304).end();
+			res.writeHead(200, { "Content-Type": TYPES[file.split(".").pop()!] ?? "application/octet-stream", "Content-Length": stat.size });
+			if (req.method === "HEAD") return res.end();
+			createReadStream(file).pipe(res);
 		});
 	},
 });
 
 export default defineConfig({
-	plugins: [basicSsl(), localWisp(), keepUnits()],
+	plugins: [basicSsl(), localWisp(), privateFiles()],
 	build: {
 		target: "es2022",
 	},

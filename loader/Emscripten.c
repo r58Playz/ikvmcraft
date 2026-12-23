@@ -115,6 +115,12 @@ int methods_load_references (void *assembly) { return mono_interp_prepare_load (
 int methods_taken (void) { return mono_interp_prepare_used (); }
 double frames_drawn (void) { return SDL_Emscripten_GetFrameCount (); }
 
+/* Prebuild.cs */
+int mono_wasm_jit_prebuild (const char *name, const char **why);
+char *mono_wasm_jit_prebuild_name (void *method);
+int prebuild_method (const char *name, const char **why) { return mono_wasm_jit_prebuild (name, why); }
+char *prebuild_name (void *method) { return mono_wasm_jit_prebuild_name (method); }
+
 void mono_interp_pgo_add_method (void *method);
 void ikvm_pgo_add_method (void *method) {
 	mono_interp_pgo_add_method(method);

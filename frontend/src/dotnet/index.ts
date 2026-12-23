@@ -10,6 +10,8 @@ import { installIdleWorkerTrim } from "./idleworkers";
 import { active as gameActive, ended, refusedImages, started as gameStarted, trustedStarts } from "./classimages";
 import { fetchMain, keepMain } from "./maincode";
 import { crashed } from "./names";
+import { codeFor, compileUnit, listCode } from "./code";
+import { environment, jitVariable, runtimeOptions, wasmJit } from "./settings";
 
 const wasm: ModuleAPI = await eval(`import("/_framework/dotnet.js")`);
 const benchJar = (new URLSearchParams(location.search).get("jar") ?? "bench.jar").replace(/[^\w.-]/g, "");
@@ -170,37 +172,9 @@ async function startDotnet() {
 	console.time("dotnet ");
 	//(globalThis as any).GLFW3_DEBUG = true;
 
-	let runtimeOptions = [
-		// accept smaller traces earlier
-		`--jiterpreter-minimum-trace-value=${10}`,
-		`--jiterpreter-minimum-trace-hit-count=${1000}`,
-		`--jiterpreter-back-branch-boost=${980}`, // make sure this is below trace hit count
-		`--jiterpreter-minimum-distance-between-traces=${3}`,
-		`--jiterpreter-trace-monitoring-period=${500}`,
-		`--jiterpreter-trace-monitoring-max-average-penalty=${75}`,
+	const options = [...runtimeOptions];
 
-		// increase jit function limits
-		`--jiterpreter-wasm-bytes-limit=${64 * 1024 * 1024}`,
-		`--jiterpreter-max-module-size=${64 * 1024 - 1}`,
-		`--jiterpreter-table-size=${128 * 1024}`,
-		// Sizes the 36 interp-entry tables (jiterpreter-support.ts interp_entry_table_size): 7,424 entries at 4096. Since the
-		// lazy entry slots (R506) a 26.4.1 session asks for ~100 of them (2026-12-21, fullest bucket 29), and every entry
-		// reserved costs ~16 B of V8 heap in EVERY worker; 65536 reserved 118,784. Overflow is graceful (the C entry).
-		`--jiterpreter-aot-table-size=${4 * 1024}`,
-
-		//`--jiterpreter-stats-enabled`,
-		//`--jiterpreter-count-bailouts`,
-		//`--jiterpreter-estimate-heat`,
-
-		//`--jiterpreter-direct-jit-calls=false`,
-
-		//`--no-jiterpreter-jit-call-enabled`,
-		//`--no-jiterpreter-interp-entry-enabled`,
-
-		//`--no-jiterpreter-traces-enabled`,
-	];
-
-	applyRuntimeOptionOverrides(runtimeOptions);
+	applyRuntimeOptionOverrides(options);
 
 	// run wink on main thread
 	const winkGlMain =
@@ -208,6 +182,7 @@ async function startDotnet() {
 		"0";
 	(window as any).WINK_GL_MAIN = winkGlMain;
 
+	listCode();
 	let builder = dotnet
 		.withConfig({ pthreadPoolInitialSize: 16 })
 		.withModuleConfig({
@@ -216,7 +191,13 @@ async function startDotnet() {
 			// (ikvmc_fastutil-8.2.1, netty, guava, log4j, gson) never get an image on 26.x, which loads newer versions from
 			// its own jars (findings R528 addendum 3, 2026-12-21). Not ikvmc_asm-9.9: the loader's own transformers use it at
 			// PreInit. Naming a bundle the version activates makes its classes fail to load.
-			onConfigLoaded(config: any) {
+			async onConfigLoaded(config: any) {
+				const env = config.environmentVariables;
+				if (!(CODE_FILE in env)) {
+					const file = await codeFor(config.resources.wasmNative[0].name, env.IKVM_GAME_IMAGE);
+					if (file) compileUnit((env[CODE_FILE] = file));
+				}
+
 				const skip = new Set(
 					(new URLSearchParams(location.search).get("wj.DOTNET_SKIP_DLLS") ?? "").split(",").filter(Boolean)
 				);
@@ -246,25 +227,6 @@ async function startDotnet() {
 		.withEnvironmentVariable("IKVM_WISP_URL", wispUrl())
 		.withEnvironmentVariable("IKVM_WISP_CLIENT_URL", new URL(wispClientUrl, location.href).href)
 		.withEnvironmentVariable("WINK_GL_MAIN", winkGlMain ? "1" : "0")
-		.withEnvironmentVariable("GEX_WGSL_CACHE", "0")
-		.withEnvironmentVariable("MONO_SLEEP_ABORT_LIMIT", "20000")
-		.withEnvironmentVariable(
-			"MONO_GC_PARAMS",
-			// major=marksweep-conc (one concurrent-mark worker thread, not mono_cpu_limit of them): fewer pthreads, each a
-			// whole worker isolate; no GC cost measured (2026-12-21, in game 0.9-1.0% stopped either way, n=2 a side)
-			"nursery-size=128m,tlab-size=64k,max-heap-size=3000m,default-allowance-ratio=2.0,major=marksweep-conc,minor=simple-par"
-		)
-		//.withEnvironmentVariable("MONO_GC_DEBUG", "binary-protocol=/gcproto:64m")
-		//.withEnvironmentVariable("MONO_GC_DEBUG", "print-pinning,print-gchandles")
-
-		//.withEnvironmentVariable("IKVM_TRACE_LOADCLASS", "1")
-		//.withEnvironmentVariable("IKVM_TRACE_DEFINE", "1")
-		//.withEnvironmentVariable("IKVM_TRACE_VERIFYLOADS", "1")
-		//.withEnvironmentVariable("IKVM_VERIFY_LOADS", "shadow")
-		//.withEnvironmentVariable("IKVM_TRACE_RESOLUTION_ERRORS", "1")
-		.withEnvironmentVariable("IKVM_LAZY_CLASS_LOADING", "1")
-		.withEnvironmentVariable("IKVM_LAZY_INPLACE", "1")
-		.withEnvironmentVariable("IKVM_LAZY_SIG", "1")
 		.withEnvironmentVariable("IKVM_CLASS_IMAGES_REFUSED", refusedImages())
 		.withEnvironmentVariable("IKVM_CLASS_IMAGES_TRUSTED", trustedStarts())
 
@@ -272,33 +234,11 @@ async function startDotnet() {
 		// A second thread prepares the last start's methods (loader/PreparedMethods.cs). Off with 4 cores or fewer: on the N6000 (4 cores, 6 W) a start
 		// is bound by energy, and the thread costs 2-3% more of it for no gain (2026-12-22; -1.0 to -1.5 s on 4 P-cores of an i7-1360P)
 		.withEnvironmentVariable("IKVM_PREPARE_METHODS", (navigator.hardwareConcurrency || 4) > 4 ? "1" : "0")
-		.withEnvironmentVariable("MONO_LOG_LEVEL", "debug")
-		.withEnvironmentVariable("MONO_LOG_MASK", "gc")
-		//.withEnvironmentVariable("MONO_LOG_MASK", "aot")
+		.withRuntimeOptions(options);
 
-		//.withEnvironmentVariable("IKVM_FROMCLASS_TRACE", "1")
-		//.withEnvironmentVariable("IKVM_UNSAFE_OFFSET_TRACE", "1")
-		.withRuntimeOptions(runtimeOptions);
+	for (const [name, value] of Object.entries(environment)) builder.withEnvironmentVariable(name, value);
 
-	let wasm_jit = {
-		raise_nogc: 1,
-
-		/* Diagnostics. All default 0 in the runtime too; listed so a harness can flip them by name
-		 * without having to know the env-var spelling. */
-		stats: 0,
-		verbose: 0,
-		entrycensus: 0,
-		profile_fast: 0,
-		arity: 0,
-		storeguard: 0,
-		// objguard additionally gates the interp-boundary type-confusion diagnostics (WASM_JIT_BADREF_ARG
-		// and mono_interp_isinst's probe) AND the caller-attribution store they read -- so turning it on
-		// adds a `local.get; i32.const; i32.store` to every residual and delegate site in every module.
-		// A debugging knob, not a measurement one; keep it 0 in any arm.
-		objguard: 0,
-		missedref: 0,
-		refverify: 0,
-	};
+	let wasm_jit: Record<string, number | string> = { ...wasmJit };
 
 	let overrides = JSON.parse(
 		new URLSearchParams(location.search).get("wj.overrides") || "{}"
@@ -321,7 +261,7 @@ async function startDotnet() {
 
 	for (let [opt, val] of Object.entries(wasm_jit)) {
 		if (val == null) continue;
-		const name = `MONO_WASM_JIT_${opt.toUpperCase()}`;
+		const name = jitVariable(opt);
 		builder.withEnvironmentVariable(name, `${val}`);
 		if (overridden.has(opt.toLowerCase()))
 			console.log(`[harness] env override: ${name}=${val}`);
@@ -331,7 +271,8 @@ async function startDotnet() {
 		console.log(`[harness] env override: ${name}=${val}`);
 	}
 
-	codeUnit(passthroughEnv.find(([n]) => n === "MONO_WASM_JIT_CODE_IMAGE_FILE")?.[1]);
+	const code = passthroughEnv.find(([name]) => name === CODE_FILE)?.[1]; // empty: none
+	if (code) compileUnit(code);
 	runtime = await builder.create();
 
 	config = runtime.getConfig();
@@ -388,25 +329,7 @@ async function startDotnet() {
 	console.timeEnd("dotnet ");
 }
 
-/** Code compiled in an earlier start, as one module whose bytes never change (dotnet-runtime-jit's wjharness/codeunit): FILE,
- * which the runtime reads, says what is in it. The runtime takes the module from here and gives it to every worker. The browser
- * keeps the optimized code of a module on disk only if it was compiled straight from a response that it can keep, under the same URL. */
-function codeUnit(file: string | undefined) {
-	const name = file?.match(/([^/]+\.[0-9a-f]{12})\.bin$/)?.[1];
-	if (!name) return;
-	const page = globalThis as any;
-	const t = performance.now();
-	page.__monoCodeUnit = WebAssembly.compileStreaming(fetch(`/images/${name}.wasm`)).then(
-		(m) => {
-			console.log(`[code unit] ${name} compiled in ${(performance.now() - t).toFixed(0)} ms`);
-			return (page.__monoCodeUnit = m);
-		},
-		(e) => {
-			console.warn(`[code unit] ${name}: ${e}`);   // the runtime then compiles these methods itself
-			return (page.__monoCodeUnit = undefined);
-		}
-	);
-}
+const CODE_FILE = "MONO_WASM_JIT_CODE_IMAGE_FILE";
 
 export async function play(version: string, authInfo: MinecraftAuthInfo) {
 	let mod = (globalThis as any).wasm.Module;

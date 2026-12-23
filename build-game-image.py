@@ -5,9 +5,9 @@ LOG is the console of a session run with IKVM_CLASS_IMAGE_PRINT=1 and the librar
 that no image had, as it was defined, after the app's transforms and Mixin; and once the game has started, those mods change
 that it did not define ("[ClassImages] of N classes mods change ..." says the session is complete). A JAR's (the game's, a
 mod's) other classes are added as the jar has them. So are those of a jar in a mod's jar, if the session took classes from
-that very version of it. A library that has an image can be a JAR too, and has to be if mods change one of its classes: its
+that very version of it. If mods change a class of a library that has an image, its jar is taken from jars/, or given as a JAR: its
 classes that refer to those, themselves or through others, go into this image, as in the library's they name the unchanged ones. The image holds the game's own code and its mods', so it is for your own use: it goes to images/ and
-frontend/public/images, both ignored by git. Select it with IKVM_GAME_IMAGE=NAME.dll. It is for one set of mods: the loader
+frontend/private/images, both ignored by git, and into a build only with `make publish GAME_IMAGES=1`. Select it with IKVM_GAME_IMAGE=NAME.dll. It is for one set of mods: the loader
 leaves it alone where the game, Fabric, a mod's file or the mixins that apply are not those of the session.
 """
 import hashlib, importlib.util, io, json, re, sys, zipfile
@@ -89,14 +89,14 @@ loaded_by = {}
 for lib, loader in re.findall(r"\[IKVM classimage\] (\S+) for (\S+?)@", text):
     loaded_by.setdefault(lib, set()).add("Knot" in loader)
 used = set(re.findall(r"\[ClassImages\] using ([^\s\"]+)", text))
-given = {jar.stem: jar for jar in map(Path, jars)}
+given = {jar.stem: jar for jar in [*(ROOT / "jars").glob("*.jar"), *map(Path, jars)]}  # jars/: those the libraries' images were made of
 rest = {}
 for lib in used & libraries.keys():
     if loaded_by.get(lib) != {False}:
         if lib in given:
             rest |= {e[:-6].replace("/", "."): (given[lib].name, d) for e, d in images.classes_of(given[lib]).items() if e[:-6].replace("/", ".") not in classes}
         elif any(stem(source) == lib for source, _ in classes.values()):
-            sys.exit(f"mods change classes of {lib}.jar, which is not among the jars given")
+            sys.exit(f"mods change classes of {lib}.jar, which is neither in jars/ nor among those given")
 referrers = {}
 for c, (_, d) in rest.items():
     for n in images.class_references(d):
