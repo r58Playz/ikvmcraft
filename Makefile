@@ -9,6 +9,9 @@ endif
 DOTNETFLAGS=--nodereuse:false -v n
 AOT?=true
 OPT?=false
+# true: threads as coroutines on the main thread, for a page without COOP/COEP (loader/coop). It links against
+# statics/dotnet-coop, dotnet-runtime built with WasmCoopThreads=true; no release has one yet
+COOP?=false
 
 statics:
 	mkdir statics
@@ -44,11 +47,12 @@ deps: statics ikvmc-bundles
 build: ikvmc-bundles
 	rm -r frontend/public/{_framework,ikvm} loader/bin/Release/net11.0/publish/wwwroot/_framework || true
 #
-	dotnet publish loader/IkvmWasm.csproj -c Release -p:IkvmWasmEnableAot=$(AOT) -p:IkvmWasmEnableWasmOpt=$(OPT) $(DOTNETFLAGS)
+	dotnet publish loader/IkvmWasm.csproj -c Release -p:IkvmWasmEnableAot=$(AOT) -p:IkvmWasmEnableWasmOpt=$(OPT) -p:IkvmWasmCoop=$(COOP) $(DOTNETFLAGS)
 	cp -r loader/bin/Release/net11.0/publish/wwwroot/_framework frontend/public/
 	cp -r statics/ikvm/image frontend/public/
 	# dotnet messed up
 	sed -i 's/this.appendULeb(32768)/this.appendULeb(65535)/' frontend/public/_framework/dotnet.runtime.*.js
+	if [ "$(COOP)" = true ]; then python3 loader/coop/check-tls.py frontend/public/_framework/dotnet.native.*.wasm; fi
 	python3 split-resources.py
 
 serve: build

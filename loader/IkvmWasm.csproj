@@ -2,6 +2,8 @@
 	<PropertyGroup>
 		<IkvmWasmEnableAot Condition="'$(IkvmWasmEnableAot)' == ''">false</IkvmWasmEnableAot>
 		<IkvmWasmEnableWasmOpt Condition="'$(IkvmWasmEnableWasmOpt)' == ''">false</IkvmWasmEnableWasmOpt>
+		<!-- threads as JSPI coroutines on the browser's main thread: the page needs no COOP/COEP (loader/coop) -->
+		<IkvmWasmCoop Condition="'$(IkvmWasmCoop)' == ''">false</IkvmWasmCoop>
 
 		<TargetFramework>net11.0</TargetFramework>
 		<AllowUnsafeBlocks>true</AllowUnsafeBlocks>
@@ -50,12 +52,15 @@
 		<EmccExtraLDFlags>$(EmccExtraLDFlags) -Wl,--export-if-defined=wasmfs_opfs_stat -Wl,--export-if-defined=wasmfs_opfs_stat_shape</EmccExtraLDFlags>
 		<!-- opfs cache -->
 		<EmccExtraLDFlags>$(EmccExtraLDFlags) -Wl,--export-if-defined=wasmfs_opfs_invalidate_negative_cache -Wl,--export-if-defined=wasmfs_opfs_negative_stat</EmccExtraLDFlags>
+		<EmccExtraLDFlags Condition="'$(IkvmWasmCoop)' == 'true'">$(EmccExtraLDFlags) -sJSPI=1 -Wno-experimental --js-library $(MSBuildProjectDirectory)/coop/storage.lib.js --js-library $(MSBuildProjectDirectory)/coop/wink.lib.js -Wl,--export=wink_main_run_queue</EmccExtraLDFlags>
 		<EmccExtraLDFlags>$(EmccExtraLDFlags) -gseparate-dwarf=$(MSBuildProjectDirectory)/obj/dotnet.native.debug.wasm</EmccExtraLDFlags> <!-- keep only names section, not dwarf -->
 		<EmccLinkOptimizationFlag>-O3</EmccLinkOptimizationFlag>
 		<EmccCompileOptimizationFlag>-O3</EmccCompileOptimizationFlag>
 		<EmccEnvironment>web,worker</EmccEnvironment>
 
 		<MicrosoftNetCoreAppRuntimePackDir>$(MSBuildProjectDirectory)\..\statics\dotnet</MicrosoftNetCoreAppRuntimePackDir>
+		<!-- the same runtime built with WasmCoopThreads=true -->
+		<MicrosoftNetCoreAppRuntimePackDir Condition="'$(IkvmWasmCoop)' == 'true'">$(MSBuildProjectDirectory)\..\statics\dotnet-coop</MicrosoftNetCoreAppRuntimePackDir>
 		<MicrosoftNetCoreAppRuntimePackRidDir>$(MicrosoftNetCoreAppRuntimePackDir)\runtimes\browser-wasm</MicrosoftNetCoreAppRuntimePackRidDir>
 		<MonoAotCrossDir>$(MicrosoftNetCoreAppRuntimePackDir)\cross</MonoAotCrossDir>
 		<EmsdkRoot>$(MSBuildProjectDirectory)\..\statics\emsdk\</EmsdkRoot>
@@ -181,6 +186,9 @@
 		<NativeFileReference Include="..\statics\libshaderc.a" />
 		<NativeFileReference Include="..\statics\libspirv-cross.a" />
 		<NativeFileReference Include="..\statics\libopenal.a" />
+
+		<NativeFileReference Include="coop\storage.c" Condition="'$(IkvmWasmCoop)' == 'true'" />
+		<NativeFileReference Include="coop\wink.c" Condition="'$(IkvmWasmCoop)' == 'true'" />
 
 		<!-- trick mono wasm into letting the load through -->
 		<_WasmPInvokeModules Include="/ikvm/bin/libjvm.so" />

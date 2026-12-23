@@ -10,6 +10,8 @@ import { fetchResource } from "./resources.js";
 const wasm: ModuleAPI = await eval(`import("/_framework/dotnet.js")`);
 const benchJar = (new URLSearchParams(location.search).get("jar") ?? "bench.jar").replace(/[^\w.-]/g, "");
 const dotnet = wasm.dotnet;
+// the build whose threads are coroutines on this thread (loader/coop): one CPU, whatever the machine has
+const coopThreads: boolean = (wasm as any).coopThreads === true;
 let runtime: RuntimeAPI;
 let config: MonoConfig;
 let exports: any;
@@ -205,7 +207,8 @@ export async function initDotnet(canvas: HTMLCanvasElement) {
 		.withEnvironmentVariable("MONO_SLEEP_ABORT_LIMIT", "20000")
 		.withEnvironmentVariable(
 			"MONO_GC_PARAMS",
-			"nursery-size=128m,tlab-size=64k,max-heap-size=3000m,default-allowance-ratio=2.0,major=marksweep-conc-par,minor=simple-par"
+			"nursery-size=128m,tlab-size=64k,max-heap-size=3000m,default-allowance-ratio=2.0," +
+				(coopThreads ? "major=marksweep,minor=simple" : "major=marksweep-conc-par,minor=simple-par")
 		)
 		//.withEnvironmentVariable("MONO_GC_DEBUG", "binary-protocol=/gcproto:64m")
 		//.withEnvironmentVariable("MONO_GC_DEBUG", "print-pinning,print-gchandles")
@@ -219,7 +222,7 @@ export async function initDotnet(canvas: HTMLCanvasElement) {
 		.withEnvironmentVariable("IKVM_LAZY_INPLACE", "1")
 		.withEnvironmentVariable("IKVM_LAZY_SIG", "1")
 
-		.withEnvironmentVariable("DOTNET_PROCESSOR_COUNT", String(Math.min(navigator.hardwareConcurrency || 4, 4)))
+		.withEnvironmentVariable("DOTNET_PROCESSOR_COUNT", String(coopThreads ? 1 : Math.min(navigator.hardwareConcurrency || 4, 4)))
 		.withEnvironmentVariable("MONO_LOG_LEVEL", "debug")
 		.withEnvironmentVariable("MONO_LOG_MASK", "gc")
 		//.withEnvironmentVariable("MONO_LOG_MASK", "aot")
