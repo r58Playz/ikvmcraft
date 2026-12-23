@@ -199,6 +199,12 @@ static partial class IkvmWasm
         try
         {
             Console.WriteLine($"[IKVM] running mc {version}");
+#if COOP
+            // the game runs, and draws, on this thread. IKVM_FOREGROUND: the others that compute keep one turn in so many; 0: it is one of them
+            int share = int.TryParse(Environment.GetEnvironmentVariable("IKVM_FOREGROUND"), out int n) ? n : 3;
+            if (share > 0)
+                Fork.Foreground(share);
+#endif
             ApplyGameOptionOverrides();
 
             MinecraftLauncher.LaunchVanilla(new()

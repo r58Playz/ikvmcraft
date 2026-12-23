@@ -18,6 +18,10 @@ internal static unsafe class Fork
 	[DllImport("Emscripten")]
 	private static extern void coop_storage_sync();
 
+	// The calling thread goes before the others that compute, which keep one turn in `share` of the page's one CPU
+	[DllImport("Emscripten", EntryPoint = "mono_wasm_coop_foreground")]
+	public static extern void Foreground(int share);
+
 	private const int ETIMEDOUT = 73; // emscripten's
 
 	public const int Parent = 0;
