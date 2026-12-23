@@ -33,9 +33,9 @@ def app() -> str:
 
 
 def class_images(game: str | None) -> list[Path]:
-    """The library images, and the game's, each after those it refers to."""
+    """The library images, and the game's, each after those it refers to. Without a game what is made of them is published, so Mojang's own are not among them."""
     index = json.loads((IMAGES / "index.json").read_text()) if (IMAGES / "index.json").exists() else []
-    index = {Path(e["file"]).stem: e for e in index if e["jar"] != "*" or Path(e["file"]).stem == game}
+    index = {Path(e["file"]).stem: e for e in index if (game or not images.MOJANG.match(e["jar"])) and (e["jar"] != "*" or Path(e["file"]).stem == game)}
     if game and game not in index:
         sys.exit(f"{game}: no such image")
     order = {}
