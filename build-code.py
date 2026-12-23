@@ -20,6 +20,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent
 IMAGES = ROOT / "images"
 METHODS = ROOT / "prebuild/methods.txt"
+MAX_FILE = 25 << 20
 TOOL = os.environ.get("CODEIMAGE", ROOT / "statics/dotnet/codeimage/ledger/codeimage.py")  # of the runtime, from its zip
 
 spec = importlib.util.spec_from_file_location("images", ROOT / "build-images.py")
@@ -65,6 +66,8 @@ def make(game: str | None) -> dict:
     made = subprocess.run([sys.executable, TOOL, "unit", code, IMAGES / f"unit-{name}"], check=True, stdout=subprocess.PIPE, text=True).stdout
     print(made, end="")
     unit = Path(made.split(".wasm:")[0]).name
+    if (size := (IMAGES / f"{unit}.wasm").stat().st_size) > MAX_FILE:  # in parts, a browser would not keep what it compiled of it
+        print(f"WARNING: {unit}.wasm has {size / 2**20:.1f} MiB, and Cloudflare Pages takes files of up to 25", file=sys.stderr)
     for file in before - {IMAGES / f"{unit}.wasm", IMAGES / f"{unit}.bin"}:
         file.unlink()
     return {"unit": unit, "app": app()} | ({"game": f"{game}.dll"} if game else {})
