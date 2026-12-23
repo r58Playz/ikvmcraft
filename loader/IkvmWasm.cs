@@ -218,6 +218,9 @@ static partial class IkvmWasm
 
 					LazyDfuTransform.Transformer,
 					NoJfrTransform.Transformer,
+#if COOP
+					ServerSplitTransform.Transformer,
+#endif
 
 					// BENCHMARK ONLY, off unless IKVM_DEFUSE_RANKED_AUTH=1: MCSR Ranked's account
 					// validation never reaches a terminal socket status under this net bridge, so the

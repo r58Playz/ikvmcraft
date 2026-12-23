@@ -8,9 +8,13 @@
 //   this process comes through here.
 //   A WRITE is posted and not waited for. The worker takes messages in order, so whoever looks at the file afterwards sees
 //   it; an error is reported by the file's next flush or close, as a kernel's page cache does.
+//   A FORK (mono_wasm_fork) gives the child what fork gives a process: tables of its own whose entries are the parent's open
+//   files, over a port of its own to the same worker. What one of them has cached the other can write, so a file both may
+//   use is not cached by the parent while a child lives (see cached()).
 #if JSPI && PTHREADS
 addToLibrary({
-  $CoopStorage__deps: ["$Coop", "$wasmfsOPFSFileHandles", "$wasmfsOPFSAccessHandles", "emscripten_proxy_finish"],
+  $CoopStorage__deps: ["$Coop", "$wasmfsOPFSDirectoryHandles", "$wasmfsOPFSFileHandles", "$wasmfsOPFSAccessHandles", "$wasmfsOPFSBlobs", "emscripten_proxy_finish"],
+  $CoopStorage__postset: "Coop.atFork.push(CoopStorage.atFork);",
   $CoopStorage: {
     BLOCK: 1 << 17,
     CACHE: 96 << 20,
@@ -25,11 +29,12 @@ addToLibrary({
     unwritten: 0,
     waiters: [],              // writers waiting for `unwritten` to go down
     opening: null,            // the last open: see same()
+    children: 0,
     stats: { reads: 0, readBytes: 0, misses: 0, missBytes: 0, writes: 0, writeBytes: 0 },
 
     // ---- the worker's side: evaluated there, so it may name nothing outside itself
     main() {
-      const open = new Map();
+      const all = new Set();      // open handles: { file, handle, refs }, shared by the processes that have them
       let unsafe;
       const create = async (file) => {
         if (unsafe === undefined) {
@@ -38,40 +43,107 @@ addToLibrary({
           try { (await file.createSyncAccessHandle({ get mode() { read = true; return "readwrite-unsafe"; } })).close(); } catch (e) { if (e.name === "TypeError") read = false; }
           unsafe = read;
         }
-        return file.createSyncAccessHandle(unsafe ? { mode: "readwrite-unsafe" } : undefined);
+        // a handle that locks its file is one that everybody has to share
+        if (!unsafe) for (const e of all) if (e.file.name === file.name && await e.file.isSameEntry(file) && e.refs) { e.refs++; return e; }
+        const e = { file, handle: await file.createSyncAccessHandle(unsafe ? { mode: "readwrite-unsafe" } : undefined), refs: 1 };
+        all.add(e);
+        return e;
       };
-      const ops = {
-        async open(m) { const h = await create(m.file); open.set(m.key, h); return { unsafe, size: h.getSize() }; },
-        close(m) { const h = open.get(m.key); open.delete(m.key); h.close(); },
-        // up to `len` bytes at `pos`, short at the end of the file
-        read(m) { const b = new Uint8Array(m.len), n = open.get(m.key).read(b, { at: m.pos }); return { data: b.buffer, n }; },
-        write(m) { const b = new Uint8Array(m.data), n = open.get(m.key).write(b, { at: m.pos }); if (n !== b.length) throw new Error("short write"); },
-        size(m) { return open.get(m.key).getSize(); },
-        truncate(m) { open.get(m.key).truncate(m.size); },
-        flush(m) { open.get(m.key).flush(); },
+      const release = (e) => { if (!--e.refs) { all.delete(e); e.handle.close(); } };
+      // one process: `open` is its table of handles, by key
+      const serve = (port, open) => {
+        const h = (m) => open.get(m.key).handle;
+        const ops = {
+          async open(m) { const e = await create(m.file); open.set(m.key, e); return { unsafe, size: e.handle.getSize() }; },
+          close(m) { const e = open.get(m.key); open.delete(m.key); release(e); },
+          // up to `len` bytes at `pos`, short at the end of the file
+          read(m) { const b = new Uint8Array(m.len), n = h(m).read(b, { at: m.pos }); return { data: b.buffer, n }; },
+          write(m) { const b = new Uint8Array(m.data), n = h(m).write(b, { at: m.pos }); if (n !== b.length) throw new Error("short write"); },
+          size(m) { return h(m).getSize(); },
+          truncate(m) { h(m).truncate(m.size); },
+          flush(m) { h(m).flush(); },
+          sync() {},
+          fork(m) { for (const e of open.values()) e.refs++; serve(m.port, new Map(open)); children.set(m.pid, m.port); },
+          ended(m) { children.get(m.pid)?.end(); children.delete(m.pid); },
+        };
+        const children = new Map();
+        port.end = () => { port.onmessage = null; for (const e of open.values()) release(e); open.clear(); for (const p of children.values()) p.end(); };
+        port.onmessage = async ({ data: m }) => {
+          let r, error;
+          // no await between two messages unless the operation has one of its own: they take effect in the order sent
+          try { r = ops[m.op](m); if (r instanceof Promise) r = await r; } catch (e) { error = e.name + ": " + e.message; }
+          port.postMessage({ id: m.id, r, error }, r?.data ? [r.data] : []);
+        };
       };
-      onmessage = async ({ data: m }) => {
-        let r, error;
-        // no await between two messages unless the operation has one of its own: they take effect in the order sent
-        try { r = ops[m.op](m); if (r instanceof Promise) r = await r; } catch (e) { error = e.name + ": " + e.message; }
-        postMessage({ id: m.id, r, error }, r?.data ? [r.data] : []);
-      };
+      serve(globalThis, new Map());
     },
 
     send(m, transfer, then) {
       if (!CoopStorage.worker) {
-        CoopStorage.worker = new Worker(URL.createObjectURL(new Blob([`(${CoopStorage.source ?? CoopStorage.main.toString().replace(/^main/, "function")})()`], { type: "text/javascript" })), { name: "storage" });
-        CoopStorage.worker.onmessage = ({ data }) => {
-          const f = CoopStorage.replies.get(data.id);
-          CoopStorage.replies.delete(data.id);
-          f(data.r, data.error);
-        };
-        CoopStorage.worker.onerror = (e) => err("[storage] " + e.message);
+        const w = new Worker(URL.createObjectURL(new Blob([`(${CoopStorage.source ?? CoopStorage.main.toString().replace(/^main/, "function")})()`], { type: "text/javascript" })), { name: "storage" });
+        w.onerror = (e) => err("[storage] " + e.message);
+        CoopStorage.connect(w);
       }
       m.id = ++CoopStorage.seq;
       CoopStorage.replies.set(m.id, then);
       CoopStorage.worker.postMessage(m, transfer);
     },
+
+    connect(port) {
+      CoopStorage.worker = port;
+      port.onmessage = ({ data }) => {
+        const f = CoopStorage.replies.get(data.id);
+        CoopStorage.replies.delete(data.id);
+        f(data.r, data.error);
+      };
+    },
+
+    // ---- fork
+    atFork: {
+      name: "storage",
+      busy: () => CoopStorage.replies.size ? `${CoopStorage.replies.size} operations on files` : "",
+      save(transfer, pid) {
+        const S = CoopStorage, table = (h) => ({ allocated: h.allocated, freelist: h.freelist });
+        let port = null;
+        if (S.worker) {
+          const c = new MessageChannel();
+          S.send({ op: "fork", pid, port: c.port1 }, [c.port1], () => {});
+          transfer.push(port = c.port2);
+        }
+        S.children++;
+        for (const f of S.files.values()) if (!S.cached(f)) S.drop(f);
+        return {
+          port, seq: S.seq, unsafe: S.unsafe,
+          files: [...S.files.values()].map(({ id, name, handle, handles }) => ({ id, name, handle, handles })),
+          access: { allocated: wasmfsOPFSAccessHandles.allocated.map((a) => a && { key: a.key, file: a.file.id }), freelist: wasmfsOPFSAccessHandles.freelist },
+          directories: table(wasmfsOPFSDirectoryHandles), fileHandles: table(wasmfsOPFSFileHandles), blobs: table(wasmfsOPFSBlobs),
+        };
+      },
+      restore(v) {
+        const S = CoopStorage;
+        if (v.port) S.connect(v.port);
+        S.seq = v.seq;
+        S.unsafe = v.unsafe;
+        // A log that is open on both sides is the parent's: its text would be written over at the offset it had here. What the
+        // child logs also goes to the console, which the parent has.
+        for (const f of v.files) S.files.set(f.id, { ...f, blocks: new Map(), writes: 0, sink: /\.log$/.test(f.name) });
+        Object.assign(wasmfsOPFSAccessHandles, { allocated: v.access.allocated.map((a) => a && { key: a.key, file: S.files.get(a.file), error: null }), freelist: v.access.freelist });
+        Object.assign(wasmfsOPFSDirectoryHandles, v.directories);
+        Object.assign(wasmfsOPFSFileHandles, v.fileHandles);
+        Object.assign(wasmfsOPFSBlobs, v.blobs);
+      },
+      ended(pid) {
+        const S = CoopStorage;
+        S.children--;
+        for (const f of S.files.values()) if (!S.fixed(f)) S.drop(f);
+        if (S.worker) S.send({ op: "ended", pid }, [], () => {});
+        // names that were looked up in vain may be there now
+        wasmExports["wasmfs_opfs_invalidate_negative_cache"]?.();
+      },
+    },
+    // nobody writes it while it is in use
+    fixed: (file) => /\.(jar|zip)$/i.test(file.name),
+    cached: (file) => !CoopStorage.children || CoopStorage.fixed(file),
 
     // ---- the block cache
     drop(file) {
@@ -157,7 +229,7 @@ addToLibrary({
       const data = new Uint8Array(r.data, 0, r.n), at = pos - first * S.BLOCK, part = data.subarray(at, at + len);
       HEAPU8.set(part, buf);
       // a write posted since then is not in these blocks
-      if (file.handles && file.writes === writes)
+      if (file.handles && file.writes === writes && S.cached(file))
         for (let i = 0; i < count && i * S.BLOCK <= r.n; i++) S.put(file, first + i, data.slice(i * S.BLOCK, (i + 1) * S.BLOCK));
       Coop.finish(op, part.length);
     });
@@ -169,6 +241,10 @@ addToLibrary({
   coop_storage_write: (access, buf, len, pos, op) => {
     const S = CoopStorage, a = wasmfsOPFSAccessHandles.get(access), file = a.file;
     len >>>= 0;
+    if (file.sink) {
+      {{{ makeSetValue('op', 4, 'len', 'i32') }}};
+      return 1;
+    }
     S.stats.writes++;
     S.stats.writeBytes += len;
     file.writes++;
@@ -254,6 +330,27 @@ addToLibrary({
       a.error = null;
       _emscripten_proxy_finish(ctx);
     });
+  },
+
+  // Everything this process wrote so far is in its files when it returns: a child asks before it ends.
+  coop_storage_flushed__deps: ["$CoopStorage", "$CoopFetch"],
+  coop_storage_flushed__sig: "ip",
+  coop_storage_flushed: (op) => {
+    if (!CoopStorage.worker) return 1;
+    CoopStorage.send({ op: "sync" }, [], () => Coop.finish(op, 0));
+    return 0;
+  },
+
+  // ---- libwasmfs_fetch.js: a backend's functions are JavaScript, so a child makes its own; what was fetched stays here
+  $CoopFetch__deps: ["$Coop", "$wasmFS$backends", "$wasmFS$fetchSizes", "_wasmfs_create_fetch_backend_js"],
+  $CoopFetch__postset: "Coop.atFork.push(CoopFetch);",
+  $CoopFetch: {
+    name: "fetch",
+    save: () => ({ backends: Object.keys(wasmFS$backends), sizes: wasmFS$fetchSizes }),
+    restore(v) {
+      for (const b of v.backends) __wasmfs_create_fetch_backend_js(+b);
+      Object.assign(wasmFS$fetchSizes, v.sizes);
+    },
   },
 });
 #endif

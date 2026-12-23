@@ -19,3 +19,12 @@ _wasmfs_opfs_write_access (int access, const uint8_t *buf, uint32_t len, int64_t
 	CoopOp op = { 0, 0 };
 	return coop_wait (coop_storage_write (access, buf, len, (double) pos, &op), &op);
 }
+
+extern int coop_storage_flushed (CoopOp *op);
+
+void
+coop_storage_sync (void)
+{
+	CoopOp op = { 0, 0 };
+	coop_wait (coop_storage_flushed (&op), &op);
+}
