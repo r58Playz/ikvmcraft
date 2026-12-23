@@ -215,8 +215,10 @@ internal static class Storage
 	private const byte Save = 0, ReadChunk = 1;
 
 	private static readonly ConcurrentDictionary<int, Action<byte[]>> waiting = new();
-	private static int lastId;
+	private static int lastId, saves, reads, found, unanswered;
 	private static volatile bool gone;
+
+	public static string Stats => $"{saves} saves and {reads} chunks asked for here, {found} of them there, {unanswered} questions without an answer";
 
 	public static List<object> Levels(object server)
 	{
@@ -231,6 +233,7 @@ internal static class Storage
 	public static object[] ChunkMaps(object server)
 	{
 		gone = false;
+		saves = reads = found = unanswered = 0;
 		return [.. Levels(server).ConvertAll(l => Mc.Get(ChunkCache, "chunkMap", ChunkSource(l)))];
 	}
 
@@ -241,7 +244,10 @@ internal static class Storage
 		int id = Interlocked.Increment(ref lastId);
 		waiting[id] = answer;
 		if ((!IkvmServerSplit.AskChild(server, id, question) || gone) && waiting.TryRemove(id, out var mine))
+		{
+			Interlocked.Increment(ref unanswered);
 			mine(null);
+		}
 	}
 
 	public static void Answered(BinaryReader r)
@@ -255,12 +261,16 @@ internal static class Storage
 		gone = true;
 		foreach (var id in waiting.Keys)
 			if (waiting.TryRemove(id, out var answer))
+			{
+				Interlocked.Increment(ref unanswered);
 				answer(null);
+			}
 	}
 
 	// everything the child's server has goes into its files; returns when it is there
 	public static void SaveNow(object server)
 	{
+		Interlocked.Increment(ref saves);
 		using var done = new ManualResetEventSlim();
 		Question(server, w => w.Write(Save), _ => done.Set());
 		done.Wait();
@@ -268,6 +278,7 @@ internal static class Storage
 
 	public static java.util.concurrent.CompletableFuture Read(object server, int map, object pos)
 	{
+		Interlocked.Increment(ref reads);
 		var future = new java.util.concurrent.CompletableFuture();
 		var io = (java.util.concurrent.Executor)Mc.Method("net.minecraft.util.Util", "ioPool", "()Lnet/minecraft/TracingExecutor;").invoke(null);
 		int x = Mc.Field(ChunkPos, "x").getInt(pos), z = Mc.Field(ChunkPos, "z").getInt(pos);
@@ -287,8 +298,11 @@ internal static class Storage
 				else if (answer.Length == 0)
 					future.complete(java.util.Optional.empty());
 				else
+				{
+					Interlocked.Increment(ref found);
 					future.complete(java.util.Optional.of(Mc.Method(NbtIo, "read", "(Ljava/io/DataInput;)Lnet/minecraft/nbt/CompoundTag;")
 						.invoke(null, [new java.io.DataInputStream(new java.io.ByteArrayInputStream(answer))])));
+				}
 			}
 			catch (Exception e)
 			{

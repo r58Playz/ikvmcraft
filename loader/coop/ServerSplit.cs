@@ -268,7 +268,7 @@ public static class IkvmServerSplit
 		state = null;
 		if (s.Stopped && s.Crash is null)
 		{
-			Console.WriteLine($"[split] the server has stopped (exit code {code}, {droppedWrites} chunk writes dropped here)");
+			Console.WriteLine($"[split] the server has stopped (exit code {code}, {droppedWrites} chunk writes dropped here; {Storage.Stats})");
 			return;
 		}
 		var what = new java.lang.IllegalStateException(s.Crash ?? $"The server's process ended (exit code {code})");
