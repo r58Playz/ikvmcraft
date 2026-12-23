@@ -7,6 +7,7 @@ else
 HOST_SUFFIX?=
 endif
 DOTNETFLAGS=--nodereuse:false -v n
+# false: mono compiles nothing ahead of time, and the JIT's code from `make images` is all there is. 30 MiB less to load (5 compressed), and a start is 1 to 1.5 s longer
 AOT?=true
 OPT?=false
 # the version of Minecraft, and of Fabric's loader for it, whose libraries are compiled ahead of time
@@ -48,7 +49,7 @@ deps: statics ikvmc-bundles
 build: ikvmc-bundles
 	rm -r frontend/public/{_framework,ikvm} loader/bin/Release/net11.0/publish/wwwroot/_framework || true
 #
-	dotnet publish loader/IkvmWasm.csproj -c Release -p:IkvmWasmEnableAot=$(AOT) -p:IkvmWasmEnableWasmOpt=$(OPT) $(DOTNETFLAGS)
+	dotnet publish loader/IkvmWasm.csproj -c Release -p:IkvmWasmEnableAot=true -p:IkvmWasmManagedAot=$(AOT) -p:IkvmWasmEnableWasmOpt=$(OPT) $(DOTNETFLAGS)
 	cp -r loader/bin/Release/net11.0/publish/wwwroot/_framework frontend/public/
 	cp -r statics/ikvm/image frontend/public/
 	# dotnet messed up
