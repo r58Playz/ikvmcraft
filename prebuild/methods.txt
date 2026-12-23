@@ -9903,6 +9903,7 @@ java.nio.file.FileTreeWalker, IKVM.Java	isOpen
 java.nio.file.FileTreeWalker, IKVM.Java	next	
 java.nio.file.FileTreeWalker, IKVM.Java	visit	java.nio.file.Path,bool
 java.nio.file.FileTreeWalker, IKVM.Java	walk	java.nio.file.Path
+java.nio.file.Files+AcceptAllFilter, IKVM.Java	accept	java.nio.file.Path
 java.nio.file.Files+AcceptAllFilter, IKVM.Java	accept	object
 java.nio.file.Files+__<>Anon3, IKVM.Java	test	object
 java.nio.file.Files+__<>Anon4, IKVM.Java	apply	object
@@ -11125,6 +11126,7 @@ java.util.concurrent.locks.AbstractQueuedLongSynchronizer, IKVM.Java	releaseShar
 java.util.concurrent.locks.AbstractQueuedLongSynchronizer, IKVM.Java	setState	long
 java.util.concurrent.locks.AbstractQueuedLongSynchronizer, IKVM.Java	signalNext	java.util.concurrent.locks.AbstractQueuedLongSynchronizer/Node
 java.util.concurrent.locks.AbstractQueuedSynchronizer, IKVM.Java	.ctor	
+java.util.concurrent.locks.AbstractQueuedSynchronizer, IKVM.Java	acquire	java.util.concurrent.locks.AbstractQueuedSynchronizer/Node,int,bool,bool,bool,long
 java.util.concurrent.locks.AbstractQueuedSynchronizer, IKVM.Java	compareAndSetState	int,int
 java.util.concurrent.locks.AbstractQueuedSynchronizer, IKVM.Java	getState	
 java.util.concurrent.locks.AbstractQueuedSynchronizer, IKVM.Java	release	int
@@ -11479,6 +11481,7 @@ java.util.stream.ForEachOps+ForEachOp, IKVM.Java	.ctor	bool
 java.util.stream.ForEachOps+ForEachOp, IKVM.Java	begin	long
 java.util.stream.ForEachOps+ForEachOp, IKVM.Java	end	
 java.util.stream.ForEachOps+ForEachOp, IKVM.Java	evaluateSequential	java.util.stream.PipelineHelper,java.util.Spliterator
+java.util.stream.ForEachOps+ForEachOp, IKVM.Java	get	
 java.util.stream.ForEachOps+ForEachOp, IKVM.Java	getOpFlags	
 java.util.stream.ForEachOps, IKVM.Java	makeRef	java.util.function.Consumer,bool
 java.util.stream.IntPipeline+1+1, IKVM.Java	.ctor	java.util.stream.IntPipeline/1,java.util.stream.Sink,java.util.function.IntFunction
