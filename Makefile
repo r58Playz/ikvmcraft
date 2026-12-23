@@ -7,7 +7,7 @@ else
 HOST_SUFFIX?=
 endif
 DOTNETFLAGS=--nodereuse:false -v n
-# false: mono compiles nothing ahead of time, and the JIT's code from `make images` is all there is. 30 MiB less to load (5 compressed), and a start is 1 to 1.5 s longer
+# false: mono compiles nothing ahead of time, and the JIT's code from `make images` is all there is. 30 MiB less to load (5 compressed), but a start takes longer: 1.7 s on an i7-1360P, 5.8 s on an N6000 (26.2, to the first frame)
 AOT?=true
 OPT?=false
 # the version of Minecraft, and of Fabric's loader for it, whose libraries are compiled ahead of time
