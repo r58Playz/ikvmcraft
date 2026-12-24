@@ -99,6 +99,12 @@
 		<_AotProfileDefaultProcessArgs>$(_AotProfileDefaultProcessArgs.TrimStart(';'))</_AotProfileDefaultProcessArgs>
 	</PropertyGroup>
 
+	<!-- what the memory holds (MemoryProfile.c): for measuring, every allocation goes through it -->
+	<PropertyGroup Condition="'$(IkvmWasmMemoryProfile)' == 'true'">
+		<DefineConstants>$(DefineConstants);IKVMCRAFT_MEMORY_PROFILE</DefineConstants>
+		<EmccExtraLDFlags>$(EmccExtraLDFlags) -Wl,--wrap=malloc,--wrap=calloc,--wrap=realloc,--wrap=memalign,--wrap=aligned_alloc,--wrap=free</EmccExtraLDFlags>
+	</PropertyGroup>
+
 	<Target Name="UpdateRuntimePack" AfterTargets="ResolveFrameworkReferences">
 		<ItemGroup>
 			<ResolvedRuntimePack PackageDirectory="$(MicrosoftNetCoreAppRuntimePackDir)" Condition="'%(ResolvedRuntimePack.FrameworkName)' == 'Microsoft.NETCore.App'" />
@@ -115,6 +121,27 @@
 		<PropertyGroup>
 			<PublishTrimmed>true</PublishTrimmed>
 		</PropertyGroup>
+	</Target>
+
+	<!-- the SDK takes AOT output for current when it is newer than the assemblies, whichever compiler made it. code from
+	     another compiler can disagree with the runtime about its data (object layouts, interface bitmaps), so a compiler
+	     with another hash makes an input new, which is what has the SDK compile all of them again. -->
+	<Target Name="HashAotCompiler" BeforeTargets="_WasmAotCompileApp" Condition="'$(_WasmShouldAOT)' == 'true'">
+		<PropertyGroup>
+			<_AotCompilerStamp>$(_WasmIntermediateOutputPath)aot-compiler.sha256</_AotCompilerStamp>
+			<_AotCompilerInput>$(_WasmIntermediateOutputPath)aot-in/System.Private.CoreLib.dll</_AotCompilerInput>
+		</PropertyGroup>
+		<GetFileHash Files="$(MonoAotCrossDir)/mono-aot-cross" Algorithm="SHA256">
+			<Output TaskParameter="Hash" PropertyName="_AotCompilerHash" />
+		</GetFileHash>
+		<ReadLinesFromFile File="$(_AotCompilerStamp)" Condition="Exists('$(_AotCompilerStamp)')">
+			<Output TaskParameter="Lines" PropertyName="_AotCompilerOldHash" />
+		</ReadLinesFromFile>
+		<Message Importance="High" Text="AOT compiler changed, compiling every assembly again" Condition="'$(_AotCompilerHash)' != '$(_AotCompilerOldHash)'" />
+		<Touch Files="$(_AotCompilerInput)" Condition="'$(_AotCompilerHash)' != '$(_AotCompilerOldHash)' and Exists('$(_AotCompilerInput)')" />
+	</Target>
+	<Target Name="SaveAotCompilerHash" AfterTargets="_WasmAotCompileApp" Condition="'$(_WasmShouldAOT)' == 'true'">
+		<WriteLinesToFile File="$(_AotCompilerStamp)" Lines="$(_AotCompilerHash)" Overwrite="true" WriteOnlyWhenDifferent="true" />
 	</Target>
 
 	<Target Name="AotOnlyWhitelisted" BeforeTargets="_WasmAotCompileApp">
@@ -171,6 +198,7 @@
 		<NativeFileReference Include="Emscripten.c" />
 		<!-- the registry (gen-static-libs.py) of the libraries the JDK loads -->
 		<NativeFileReference Include="statics.c" />
+		<NativeFileReference Include="MemoryProfile.c" Condition="'$(IkvmWasmMemoryProfile)' == 'true'" />
 
 		<NativeFileReference Include="..\statics\SDL3.a" />
 		<NativeFileReference Include="..\statics\libglfw3.a" />
@@ -181,6 +209,7 @@
 		<NativeFileReference Include="..\statics\libffi.a" />
 		<NativeFileReference Include="..\statics\libjnidispatch.a" />
 		<NativeFileReference Include="..\statics\liblwjgl_stb.a" />
+		<NativeFileReference Include="..\statics\liblwjgl_spng.a" />
 		<!-- Minecraft's Vulkan path (26.2 once a Vulkan loader resolves) and every 26.3 shader: LWJGL's VMA JNI, and the
 		     shaderc and SPIRV-Cross its function-pointer bindings call -->
 		<NativeFileReference Include="..\statics\liblwjgl_vma.a" />

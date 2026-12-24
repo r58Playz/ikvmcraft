@@ -35,9 +35,14 @@ public static class IkvmClassImages
 	/// image has as the app's transforms leave them, with the SHA-256 of that (in the game's, from what the jar has: Mixin comes first).
 	/// Id and Size are the file's, Ikvm the build it was compiled against. Session and Mixins say what the game's was recorded with,
 	/// Against which files Refs are, Lacks which classes mods change it does not have: Mixin failed to make them.
+	///
+	/// Jar "*" and a class loader's name is the same for a loader that has every class it defines in one image (LaunchWrapper's: build-loader-image.py),
+	/// which goes by the name of its assembly, as those compiled against it refer to it.
+	/// Module is the file the page gives the runtime with the app's assemblies, which reads it on demand: File itself is not served then.
 	/// </summary>
 	sealed record Image(string Jar, string File, string[] Refs, string[] Owns = null, Dictionary<string, string> Changed = null,
-		string Id = null, long Size = 0, string Ikvm = null, string Session = null, string[] Mixins = null, string Against = null, string[] Lacks = null);
+		string Id = null, long Size = 0, string Ikvm = null, string Session = null, string[] Mixins = null, string Against = null, string[] Lacks = null,
+		string Module = null);
 
 	const string Game = "*";
 
@@ -67,7 +72,7 @@ public static class IkvmClassImages
 			var index = JsonSerializer.Deserialize<Image[]>(File.ReadAllText(MountPoint + "index.json"), new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
 
 			var jars = classPathJars.Select(Path.GetFileName).ToHashSet(StringComparer.Ordinal);
-			var wanted = Environment.GetEnvironmentVariable("IKVM_GAME_IMAGE");
+			var wanted = (Environment.GetEnvironmentVariable("IKVM_GAME_IMAGE") ?? "").Split(','); // one for each class loader
 			var ikvm = $"{typeof(IKVM.Runtime.JVM).Module.ModuleVersionId:N}-{typeof(java.lang.Object).Module.ModuleVersionId:N}";
 			session = SessionOf(classPathJars, gameDirectory);
 			if (recording)
@@ -83,7 +88,7 @@ public static class IkvmClassImages
 			bool Fits(Image x)
 			{
 				var why = x.Ikvm != ikvm ? "was compiled for another IKVM"
-					: x.Jar == Game && x.Session != session ? "was made with another game, Fabric or mods"
+					: x.Jar.StartsWith(Game) && x.Session != session ? "was made with another game, Fabric or mods"
 					: refused.Contains(Key(x)) ? "did not work here before"
 					: refused.Contains(Key(x) + ByMixins) ? "is for other mixins than applied last"
 					: null;
@@ -95,7 +100,7 @@ public static class IkvmClassImages
 			}
 
 			var usable = index.Where(x => jars.Contains(x.Jar) && Fits(x)).ToDictionary(x => Path.GetFileNameWithoutExtension(x.Jar), StringComparer.Ordinal);
-			if (index.FirstOrDefault(x => x.Jar == Game && x.File == wanted) is { } ofGame && Fits(ofGame))
+			if (index.FirstOrDefault(x => x.Jar == Game && wanted.Contains(x.File)) is { } ofGame && Fits(ofGame))
 				usable.Add(Game, ofGame);
 
 			// the game's image has those classes of libraries that refer to it, but only of the ones that had an image when it was made
@@ -114,18 +119,32 @@ public static class IkvmClassImages
 			while (usable.FirstOrDefault(x => !x.Value.Refs.All(usable.ContainsKey)) is { Key: not null } image)
 				usable.Remove(image.Key);
 
+			var ofLoaders = index.Where(x => x.Jar.StartsWith(Game) && x.Jar != Game && wanted.Contains(x.File) && Fits(x)).ToDictionary(x => Path.GetFileNameWithoutExtension(x.File), StringComparer.Ordinal);
+			while (ofLoaders.FirstOrDefault(x => !x.Value.Refs.All(ofLoaders.ContainsKey) || x.Value.Against != Hash(string.Join('\n', x.Value.Refs.Select(y => ofLoaders[y].Id)))) is { Key: not null } image)
+			{
+				Console.WriteLine($"[ClassImages] {image.Value.File} is not used: it was compiled against other images");
+				ofLoaders.Remove(image.Key);
+			}
+
+			foreach (var (name, image) in ofLoaders)
+			{
+				usable.Add(name, image);
+				loaderImages.Add(image.Jar[1..], name);
+			}
+
 			images = usable;
 			game = usable.TryGetValue(Game, out var of);
 			owned = [.. of?.Owns ?? []];
-			Console.WriteLine($"[ClassImages] {images.Count - (game ? 1 : 0)} of {jars.Count} jars have an image{(game ? $", the game {of.File}" : "")}");
+			var ofGames = images.Values.Where(x => x.Jar.StartsWith(Game)).Select(x => x.File).ToArray();
+			Console.WriteLine($"[ClassImages] {images.Count - ofGames.Length} of {jars.Count} jars have an image{(ofGames.Length > 0 ? $", the game {string.Join(", ", ofGames)}" : "")}");
 			if (recording)
 				foreach (var name in images.Keys)
 					Console.WriteLine($"[ClassImages] using {name}");
 
 			// the game's alone, where there is one: it is the likelier to be at fault if the game does not start
-			Emscripten.ClassImagesInUse(string.Join(' ', images.Where(x => !game || x.Key == Game).Select(x => Key(x.Value))));
+			Emscripten.ClassImagesInUse(string.Join(' ', images.Where(x => ofGames.Length == 0 || x.Value.Jar.StartsWith(Game)).Select(x => Key(x.Value))));
 
-			if (images.Count > 0 && !recording && of is not { Lacks.Length: > 0 } && Environment.GetEnvironmentVariable("IKVM_CLASS_IMAGES_TRUST") != "0")
+			if (images.Count > 0 && !recording && (game || ofGames.Length == 0) && of is not { Lacks.Length: > 0 } && Environment.GetEnvironmentVariable("IKVM_CLASS_IMAGES_TRUST") != "0")
 			{
 				var with = Hash(string.Join('\n', images.Values.Select(x => x.Id).Order(StringComparer.Ordinal).Append(ikvm).Append($"{typeof(IkvmClassImages).Module.ModuleVersionId:N}")
 					.Append(session).Append(SettingsOf(gameDirectory)).Append(Switches())));
@@ -243,6 +262,20 @@ public static class IkvmClassImages
 	}
 
 	/// <summary>
+	/// The same for a loader that has an image of its own, which is the first of its class to define one.
+	/// </summary>
+	public static string LoaderImageFor(java.lang.ClassLoader loader) =>
+		loaderImages.Count > 0 && loader.GetType().FullName is var type && loaderImages.TryGetValue(type, out var name) && loaders.GetOrAdd(name, loader) == loader ? name : null;
+
+	/// <summary>
+	/// The loader another's image is of, which that one's was compiled against: it delegates to it.
+	/// </summary>
+	public static java.lang.ClassLoader LoaderOfImage(java.lang.ClassLoader loader, string image) => loaders.TryGetValue(image, out var of) && of != loader ? of : null;
+
+	static readonly Dictionary<string, string> loaderImages = new(StringComparer.Ordinal); // by the loader's class
+	static readonly ConcurrentDictionary<string, java.lang.ClassLoader> loaders = new(StringComparer.Ordinal); // by the image
+
+	/// <summary>
 	/// What to define a class with that the image has and that need not be read: no bytes (IKVM.Runtime.ClassImages). Null for any other.
 	/// </summary>
 	internal static byte[] Vouched(java.lang.ClassLoader loader, string image, string className) =>
@@ -352,6 +385,12 @@ public static class IkvmClassImages
 		if (!images.TryGetValue(name, out var image))
 			return null;
 
+		if (image.Module != null)
+		{
+			Emscripten.MountFetchFile(2, MountPoint + Path.ChangeExtension(image.File, ".classes"));
+			return MountPoint + image.File; // the runtime has one of that name
+		}
+
 		Emscripten.MountFetchFile(2, MountPoint + image.File);
 		if (new FileInfo(MountPoint + image.File).Length is var size && size != image.Size)
 		{
@@ -390,6 +429,9 @@ public static class IkvmClassImages
 	/// </summary>
 	public static string[] ChangedByApp(string image)
 	{
+		if (loaderImages.ContainsValue(image))
+			return null; // it has what the loader defined
+
 		var loader = IkvmClassLoader.LatestInstance;
 		var has = images.TryGetValue(image, out var of) && of.Changed is { } changed ? changed : [];
 		// also those it has as a transform leaves them that is not in use. The game's lists all it has: any other is a library's, whose image answers
@@ -619,9 +661,11 @@ internal class ClassImagesIntoKnotTransform(string name, ClassWriter writer) : C
 		base.visitEnd();
 	}
 
-	void Forward(string method, string desc, string target, int args)
+	void Forward(string method, string desc, string target, int args) => Forward(this, method, desc, target, args);
+
+	internal static void Forward(ClassVisitor to, string method, string desc, string target, int args)
 	{
-		var mv = visitMethod(Opcodes.ACC_PUBLIC, method, desc, null, null);
+		var mv = to.visitMethod(Opcodes.ACC_PUBLIC, method, desc, null, null);
 		mv.visitCode();
 		for (int i = 1; i <= args; i++)
 			mv.visitVarInsn(Opcodes.ALOAD, i);

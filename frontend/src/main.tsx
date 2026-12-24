@@ -15,6 +15,7 @@ import {
 	isMinecraftVersionDownloaded,
 	type MinecraftDownloadProgress,
 } from "./minecraft";
+import { currentInstance } from "./instances";
 import { OpfsExplorer } from "./fs";
 import { Button, Icon } from "./ui/Button";
 import { TextField } from "./ui/TextField";
@@ -65,8 +66,10 @@ function Runner(
 	this.downloadProgress = null;
 	this.loadError = "";
 
+	const instance = currentInstance();
 	let version = this.version;
 	let fabric = this.fabric;
+	const versionId = instance ?? `${version}-fabric-${fabric}`;
 	let runtimeReady = false;
 	let starting = false;
 	const phaseLabels: Record<MinecraftDownloadProgress["phase"], string> = {
@@ -86,8 +89,9 @@ function Runner(
 		try {
 			// while the runtime starts; it only reads
 			const bench = new URLSearchParams(location.search).has("bench");
-			const downloaded = bench || isMinecraftVersionDownloaded(`${version}-fabric-${fabric}`, {
+			const downloaded = bench || isMinecraftVersionDownloaded(versionId, {
 				verification: "size",
+				verifyClientMappings: !instance,
 				trustEarlierCheck: true,
 			});
 			if (!runtimeReady) {
@@ -100,6 +104,7 @@ function Runner(
 
 			if (bench) console.debug("?bench: skipping the Minecraft download check");
 			if (!(await downloaded)) {
+				if (instance) throw new Error(`Files of the instance '${instance}' are missing or incomplete`);
 				await downloadFabricMinecraftVersionToOpfs(version, {
 					loaderVersion: fabric,
 					onProgress: (progress) => {
@@ -112,7 +117,7 @@ function Runner(
 			this.downloadProgress = null;
 			this.loadState = "";
 			launching({ version, fabric });
-			await play(`${version}-fabric-${fabric}`, this.auth);
+			await play(versionId, this.auth);
 		} catch (error) {
 			console.error("Minecraft launch failed", error);
 			forgetFileChecks();
@@ -580,14 +585,22 @@ function Launcher(
 			</div>
 			<h2>Play</h2>
 			<div class="settings">
-				<div>
-					<span>Minecraft version: </span>
-					<TextField value={use(this.version)} placeholder={ver} />
-				</div>
-				<div>
-					<span>Fabric Loader version: </span>
-					<TextField value={use(this.fabric)} placeholder={fab} />
-				</div>
+				{currentInstance() ? (
+					<div>
+						<span>Instance: {currentInstance()}</span>
+					</div>
+				) : (
+					[
+						<div>
+							<span>Minecraft version: </span>
+							<TextField value={use(this.version)} placeholder={ver} />
+						</div>,
+						<div>
+							<span>Fabric Loader version: </span>
+							<TextField value={use(this.fabric)} placeholder={fab} />
+						</div>,
+					]
+				)}
 				<div class="options">
 					<Button
 						type="primary"

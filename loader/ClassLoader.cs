@@ -258,7 +258,7 @@ internal sealed class IkvmClassLoader : java.net.URLClassLoader, ikvm.lang.LinkT
 		java.security.CodeSource codeSource = new(codeSourceUrl, (java.security.cert.Certificate[])null);
 		java.security.ProtectionDomain protectionDomain = new(codeSource, null, this, null);
 
-		var bytes = IkvmClassImages.Vouched(this, IkvmClassImages.ImageFor(name, codeSourceUrl), name) ?? TransformClassBytecode(this, name, ReadAll(url));
+		var bytes = IkvmClassImages.Vouched(this, imageFor(name, codeSourceUrl), name) ?? TransformClassBytecode(this, name, ReadAll(url));
 		MaybeDefinePackage(name);
 		var defined = defineClass(name, bytes, 0, bytes.Length, protectionDomain);
 		return defined;
@@ -313,10 +313,10 @@ internal sealed class IkvmClassLoader : java.net.URLClassLoader, ikvm.lang.LinkT
 		return null;
 	}
 
-	public string imageFor(string className, java.net.URL codeSource) => IkvmClassImages.ImageFor(className, codeSource);
+	public string imageFor(string className, java.net.URL codeSource) => IkvmClassImages.LoaderImageFor(this) ?? IkvmClassImages.ImageFor(className, codeSource);
 	public string openImage(string image) => IkvmClassImages.OpenImage(image);
 	public string[] changedClasses(string image) => IkvmClassImages.ChangedByApp(image);
-	public java.lang.ClassLoader imageLoader(string image) => null;
+	public java.lang.ClassLoader imageLoader(string image) => IkvmClassImages.LoaderOfImage(this, image);
 	public void imageConflict(string image, string className) => IkvmClassImages.Conflict(image, className);
 
 	internal string[] TransformedClasses => [.. classTransformers.SelectMany(x => x.Classes)];

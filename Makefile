@@ -1,5 +1,7 @@
 STATICS_RELEASE=f0d239cc-b5b4-407d-b292-e405e1fa742f
 IKVM_RELEASE=4884ec84-f2b5-4ef6-9e47-d48440ec3d40
+# AWT's fonts (SIL OFL 1.1)
+FONTS_URL=https://github.com/liberationfonts/liberation-fonts/files/7261482/liberation-fonts-ttf-2.1.5.tar.gz
 HOST_ARCH:=$(shell uname -m)
 ifneq ($(filter aarch64 arm64,$(HOST_ARCH)),)
 HOST_SUFFIX?=-linux-arm64
@@ -26,11 +28,14 @@ statics:
 	curl -fL https://github.com/r58Playz/IKVM-WASM-Build/releases/download/$(IKVM_RELEASE)/liblwjgl3-mt.a -o statics/liblwjgl3.a
 	curl -fL https://github.com/r58Playz/IKVM-WASM-Build/releases/download/$(IKVM_RELEASE)/liblwjgl_stb-mt.a -o statics/liblwjgl_stb.a
 	curl -fL https://github.com/r58Playz/IKVM-WASM-Build/releases/download/$(IKVM_RELEASE)/liblwjgl_vma-mt.a -o statics/liblwjgl_vma.a
+	curl -fL https://github.com/r58Playz/IKVM-WASM-Build/releases/download/$(IKVM_RELEASE)/liblwjgl_spng-mt.a -o statics/liblwjgl_spng.a
 	curl -fL https://github.com/r58Playz/IKVM-WASM-Build/releases/download/$(IKVM_RELEASE)/libshaderc-mt.a -o statics/libshaderc.a
 	curl -fL https://github.com/r58Playz/IKVM-WASM-Build/releases/download/$(IKVM_RELEASE)/libspirv-cross-mt.a -o statics/libspirv-cross.a
 	curl -fL https://github.com/r58Playz/IKVM-WASM-Build/releases/download/$(IKVM_RELEASE)/libffi-mt.a -o statics/libffi.a
 	curl -fL https://github.com/r58Playz/IKVM-WASM-Build/releases/download/$(IKVM_RELEASE)/jna-mt.jar -o statics/jna.jar
 	curl -fL https://github.com/r58Playz/IKVM-WASM-Build/releases/download/$(IKVM_RELEASE)/libjnidispatch-mt.a -o statics/libjnidispatch.a
+	mkdir statics/fonts
+	curl -fL $(FONTS_URL) | tar -xz -C statics/fonts --strip-components=1 --wildcards '*/Liberation*.ttf' '*/LICENSE'
 	unzip -q -o statics/emsdk.zip -d statics/
 	unzip -q -o statics/wink-js.zip -d statics/wink-js/
 
@@ -47,6 +52,9 @@ build: ikvmc-bundles
 	dotnet publish loader/IkvmWasm.csproj -c Release -p:IkvmWasmEnableAot=$(AOT) -p:IkvmWasmEnableWasmOpt=$(OPT) $(DOTNETFLAGS)
 	cp -r loader/bin/Release/net11.0/publish/wwwroot/_framework frontend/public/
 	cp -r statics/ikvm/image frontend/public/
+	mkdir -p frontend/public/image/lib/fonts frontend/public/image/conf/fonts
+	cp statics/fonts/* frontend/public/image/lib/fonts/
+	cp loader/fonts/fontconfig.Linux.properties frontend/public/image/conf/fonts/
 	# dotnet messed up
 	sed -i 's/this.appendULeb(32768)/this.appendULeb(65535)/' frontend/public/_framework/dotnet.runtime.*.js
 	python3 split-resources.py $(SPLITFLAGS)

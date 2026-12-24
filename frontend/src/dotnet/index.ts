@@ -6,6 +6,7 @@ import { wispUrl } from "../net";
 import wispClientUrl from "../../node_modules/@mercuryworkshop/wisp-js/dist/wisp-client.mjs?url";
 import { opfsInvalidate } from "../opfs";
 import { fetchResource } from "./resources.js";
+import { gameDirectory } from "../instances";
 import { installIdleWorkerTrim } from "./idleworkers";
 import { active as gameActive, ended, refusedImages, started as gameStarted, trustedStarts } from "./classimages";
 import { fetchMain, keepMain } from "./maincode";
@@ -42,7 +43,9 @@ export function getDlls(): (readonly [string, string])[] {
 		...(config.resources?.assembly || []),
 	];
 	// webcil assemblies are .wasm files; /dlls keeps the .dll names Java code sources use (loader/ClassLoader.cs)
-	return resources.map((x) => [x.name, x.virtualPath.replace(/\.wasm$/, ".dll")] as const);
+	return resources
+		.filter((x: any) => !x.resolvedUrl?.includes("/images/"))
+		.map((x) => [x.name, x.virtualPath.replace(/\.wasm$/, ".dll")] as const);
 }
 
 /*
@@ -208,6 +211,8 @@ async function startDotnet() {
 		"0";
 	(window as any).WINK_GL_MAIN = winkGlMain;
 
+	const loaderImages = await gameImageModules();
+
 	let builder = dotnet
 		.withConfig({ pthreadPoolInitialSize: 16 })
 		.withModuleConfig({
@@ -217,6 +222,7 @@ async function startDotnet() {
 			// its own jars (findings R528 addendum 3, 2026-12-21). Not ikvmc_asm-9.9: the loader's own transformers use it at
 			// PreInit. Naming a bundle the version activates makes its classes fail to load.
 			onConfigLoaded(config: any) {
+				config.resources.assembly = [...(config.resources.assembly ?? []), ...loaderImages];
 				const skip = new Set(
 					(new URLSearchParams(location.search).get("wj.DOTNET_SKIP_DLLS") ?? "").split(",").filter(Boolean)
 				);
@@ -254,6 +260,10 @@ async function startDotnet() {
 			// whole worker isolate; no GC cost measured (2026-12-21, in game 0.9-1.0% stopped either way, n=2 a side)
 			"nursery-size=128m,tlab-size=64k,max-heap-size=3000m,default-allowance-ratio=2.0,major=marksweep-conc,minor=simple-par"
 		)
+		// hex: 512 KB of C stack for a thread that asked for no size (Mono's own default is 1 MB). It is committed memory
+		// here, and a modpack keeps 70 threads. The interpreter's stack, 1 MB a thread, is what recursion runs out of first:
+		// there reflection, the C stack's heaviest user, has taken 300 KB of this one; the busiest of GTNH's threads 99 KB
+		.withEnvironmentVariable("DOTNET_Thread_DefaultStackSize", "80000")
 		//.withEnvironmentVariable("MONO_GC_DEBUG", "binary-protocol=/gcproto:64m")
 		//.withEnvironmentVariable("MONO_GC_DEBUG", "print-pinning,print-gchandles")
 
@@ -382,10 +392,26 @@ async function startDotnet() {
 		fetchbase,
 		[`/libsdl/${benchJar}`],
 		getDlls().map((x) => `${x[0]}|${x[1]}`),
-		sysProps
+		sysProps,
+		`/libsdl/${gameDirectory()}`
 	);
 	console.debug("dotnet initialized");
 	console.timeEnd("dotnet ");
+}
+
+/** The class images (IKVM_GAME_IMAGE, build-loader-image.py) that the runtime reads on demand like the app's own assemblies, to be listed with those. */
+async function gameImageModules(): Promise<{ name: string; virtualPath: string; resolvedUrl: string }[]> {
+	const wanted = (new URLSearchParams(location.search).get("wj.IKVM_GAME_IMAGE") ?? "").split(",").filter(Boolean);
+	if (!wanted.length || new URLSearchParams(location.search).get("wj.IKVM_CLASS_IMAGES") === "0") return [];
+	try {
+		const index: { file: string; module?: string }[] = await (await fetch("/images/index.json")).json();
+		return index
+			.filter((x) => x.module && wanted.includes(x.file))
+			.map((x) => ({ name: x.module!, virtualPath: x.file, resolvedUrl: new URL(`/images/${x.module}`, location.href).href }));
+	} catch (e) {
+		console.warn("[ClassImages] no index:", e);
+		return [];
+	}
 }
 
 /** Code compiled in an earlier start, as one module whose bytes never change (dotnet-runtime-jit's wjharness/codeunit): FILE,

@@ -62,14 +62,14 @@ def class_references(data: bytes) -> set[str]:
     return names
 
 
-def compile_image(jar: Path, classes: dict[str, bytes], refs: list[Path], out: Path) -> str:
+def compile_image(jar: Path, classes: dict[str, bytes], refs: list[Path], out: Path, options: list[str] = []) -> str:
     with tempfile.TemporaryDirectory() as tmp:
         stripped = Path(tmp) / jar.name
         with zipfile.ZipFile(stripped, "w") as z:
             for entry, data in classes.items():
                 z.writestr(entry, data)
         made = Path(tmp) / out.name
-        args = ["-nojarstubs", "-classimage"] + [f"-r:{r}" for r in refs]
+        args = ["-nojarstubs", "-classimage"] + options + [f"-r:{r}" for r in refs]
         run = subprocess.run(["bash", str(ROOT / "ikvmc.sh"), str(made), *args, str(stripped)], cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
         if run.returncode or not made.exists():
             return run.stdout[-2000:]
@@ -95,19 +95,63 @@ def publish(images: Path) -> None:
     for entry in index:
         image = images / entry["file"]
         put(image.with_suffix(".classes").name, image.with_suffix(".classes").read_bytes())
-        data = image.read_bytes()
+        # one the runtime reads on demand is served as the module the page gives it (build-loader-image.py), and not as the assembly
+        name, data = (entry["module"], image.with_suffix(".wasm").read_bytes()) if entry.get("module") else (image.name, image.read_bytes())
         if len(data) <= PART_SIZE:
-            put(image.name, data)
+            put(name, data)
             continue
         chunks = [data[i : i + PART_SIZE] for i in range(0, len(data), PART_SIZE)]
         for i, chunk in enumerate(chunks):
-            put(f"{image.name}{i}", chunk)
-        parts[image.name] = {"size": len(data), "parts": len(chunks)}
+            put(f"{name}{i}", chunk)
+        parts[name] = {"size": len(data), "parts": len(chunks)}
     put("split-resources.json", (json.dumps(parts, indent=2) + "\n").encode())
     put("index.json", (json.dumps(index, indent=1) + "\n").encode())
     for file in PUBLIC.iterdir():
         if file.name not in kept:
             file.unlink()
+
+
+# dotnet-runtime's WebcilWasmWrapper.cs: the module before and after its data section
+WRAPPER = (bytes.fromhex(
+    "0061736d0100000001100360017f0060027f7f0060037f7f7f000215010677656263696c066d656d6f7279020301808004030403000102060b027f0041000b7f"
+    "0041000b0752050d77656263696c56657273696f6e03000a77656263696c53697a6503010d67657457656263696c53697a6500001067657457656263696c5061"
+    "796c6f616400010e67657457656263696c52616e676500020c01020a28030c00200041004104fc0800000b0c00200041002001fc0801000b0c00200020012002"
+    "fc0801000b"), bytes.fromhex("001b046e616d650214020001000764657374507472010200016401016e"))
+
+
+def webcil(assembly: bytes) -> bytes:
+    """The assembly as the runtime reads it on demand, outside its memory: webcil in a wasm module (dotnet-runtime's WebcilConverter.cs, WebcilWasmWrapper.cs)."""
+    u16, u32 = lambda o: struct.unpack_from("<H", assembly, o)[0], lambda o: struct.unpack_from("<I", assembly, o)[0]
+    align = lambda n, to: (n + to - 1) // to * to
+    pe = u32(0x3C) + 4
+    optional, count = pe + 20, u16(pe + 2)
+    directory = lambda i: struct.unpack_from("<II", assembly, optional + (96 if u16(optional) == 0x10B else 112) + 8 * i)
+    out = bytearray(b"WbIL" + struct.pack("<HHHHIIII", 0, 0, count, 0, *directory(14), 0, 0))  # without its debug directory, whose file offsets would change
+    at, bodies = align(len(out) + 16 * count, 16), []
+    for i in range(count):
+        size, address, raw_size, raw = struct.unpack_from("<IIII", assembly, optional + u16(pe + 16) + 40 * i + 8)
+        out += struct.pack("<IIII", size, address, raw_size, at)
+        bodies.append((at, assembly[raw : raw + raw_size]))
+        at = align(at + raw_size, 16)
+    for at, body in bodies:
+        out += bytes(at - len(out)) + body
+
+    def leb(n: int) -> bytes:
+        b = bytearray()
+        while True:
+            b.append(n & 0x7F | (0x80 if n > 0x7F else 0))
+            n >>= 7
+            if not n:
+                return bytes(b)
+
+    prefix, suffix = WRAPPER
+    size = leb(len(out))
+    head = lambda pad: b"\x02\x01" + bytes([4 + pad]) + struct.pack("<I", len(out)) + bytes(pad) + b"\x01" + size
+    pad = -(len(prefix) + 1 + len(leb(len(head(0)) + len(out))) + len(head(0))) % 4
+    data = head(pad) + out
+    module = prefix + b"\x0b" + leb(len(data)) + data + suffix
+    assert (len(prefix) + 1 + len(leb(len(data))) + len(head(pad))) % 4 == 0
+    return module
 
 
 def mvid(assembly: Path) -> str:

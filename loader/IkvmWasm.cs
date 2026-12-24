@@ -13,7 +13,8 @@ struct Dll
 
 static partial class IkvmWasm
 {
-    private const string GameDirectoryPath = "/libsdl/minecraft";
+    // an instance has its own (frontend/src/instances.ts)
+    private static string GameDirectoryPath = "/libsdl/minecraft";
 
     internal static void Main()
     {
@@ -61,11 +62,16 @@ static partial class IkvmWasm
         }
     }
     [JSExport]
-    internal static Task PreInit(string fetchbase, string[] jars, string[] rawDlls, JSObject props)
+    internal static Task PreInit(string fetchbase, string[] jars, string[] rawDlls, JSObject props, string gameDirectory)
     {
         try
         {
+            GameDirectoryPath = gameDirectory;
             Emscripten.InstallThreadLogForwarder();
+            ExceptionLogging.LogThrows();
+#if IKVMCRAFT_MEMORY_PROFILE
+            MemoryProfile.Start();
+#endif
 
             Emscripten.MountOpfs();
             PreparedMethods.Start();
@@ -87,7 +93,13 @@ static partial class IkvmWasm
             Emscripten.MountFetchDir(0, "/ikvm/conf/security/policy/unlimited");
             Emscripten.MountFetchFile(0, "/ikvm/conf/security/policy/unlimited/default_local.policy");
             Emscripten.MountFetchFile(0, "/ikvm/conf/security/policy/unlimited/default_US_export.policy");
+            Emscripten.MountFetchDir(0, "/ikvm/conf/fonts");
+            Emscripten.MountFetchFile(0, "/ikvm/conf/fonts/fontconfig.Linux.properties");
             Emscripten.MountFetchDir(0, "/ikvm/lib");
+            Emscripten.MountFetchDir(0, "/ikvm/lib/fonts");
+            foreach (var family in new[] { "Sans", "Serif", "Mono" })
+                foreach (var style in new[] { "Regular", "Bold", "Italic", "BoldItalic" })
+                    Emscripten.MountFetchFile(0, $"/ikvm/lib/fonts/Liberation{family}-{style}.ttf");
             Emscripten.MountFetchFile(0, "/ikvm/lib/tzdb.dat");
             Emscripten.MountFetchDir(0, "/ikvm/lib/security");
             Emscripten.MountFetchFile(0, "/ikvm/lib/security/cacerts");
@@ -108,6 +120,7 @@ static partial class IkvmWasm
             File.WriteAllText("/tmp/lwjgl/liblwjgl.so", "");
             File.WriteAllText("/tmp/lwjgl/liblwjgl_opengl.so", "");
             File.WriteAllText("/tmp/lwjgl/liblwjgl_stb.so", "");
+            File.WriteAllText("/tmp/lwjgl/liblwjgl_spng.so", "");
             File.WriteAllText("/tmp/lwjgl/liblwjgl_tinyfd.so", "");
             File.WriteAllText("/tmp/lwjgl/libffi.so", "");
             File.WriteAllText("/tmp/lwjgl/libglfw.so", "");
@@ -119,6 +132,10 @@ static partial class IkvmWasm
             File.WriteAllText("/tmp/lwjgl/libspirv-cross.so", "");
             File.WriteAllText("/tmp/lwjgl/libSDL3.so", "");
             File.WriteAllText("/tmp/lwjgl/libvulkan.so.1", "");
+
+            // where a desktop session has it; programs look for the directory rather than make it
+            if (Environment.GetEnvironmentVariable("HOME") is { Length: > 0 } home)
+                Directory.CreateDirectory(Path.Combine(home, ".local", "share"));
 
             Directory.CreateDirectory("/tmp/jna");
             File.WriteAllText("/tmp/jna/libjnidispatch.so", "");
@@ -231,6 +248,7 @@ static partial class IkvmWasm
 					ClassImagesIntoKnotTransform.Transformer,
 					KnotParentClassPathTransform.Transformer,
 					MixinsKnownTransform.Transformer,
+					LaunchWrapperTransform.Transformer,
 
 					ThereAreNoBareClientsTransform.Transformer,
 

@@ -44,6 +44,7 @@ internal sealed class MinecraftLaunchPlan
 	public string AssetIndexId { get; init; } = string.Empty;
 	public string[] ClassPathJars { get; init; } = Array.Empty<string>();
 	public string[] GameArguments { get; init; } = Array.Empty<string>();
+	public (string Key, string Value)[] SystemProperties { get; init; } = Array.Empty<(string, string)>();
 }
 
 internal static class MinecraftLauncher
@@ -138,7 +139,34 @@ internal static class MinecraftLauncher
 			AssetIndexId = assetIndexId,
 			ClassPathJars = classPathJars,
 			GameArguments = gameArguments.ToArray(),
+			SystemProperties = [.. ResolveSystemProperties(root, launchVariables, featureFlags, options.MinecraftOsName)],
 		};
+	}
+
+	/// <summary>
+	/// The -Dkey=value of a version's JVM arguments. Its other options are for a JVM's own launcher: there are no modules to
+	/// open here, nor a heap to size. Those that name what the launcher decides (the class path, where natives are) are left out.
+	/// </summary>
+	private static IEnumerable<(string Key, string Value)> ResolveSystemProperties(
+		JsonElement root,
+		IReadOnlyDictionary<string, string> launchVariables,
+		IReadOnlyDictionary<string, bool> featureFlags,
+		string minecraftOsName)
+	{
+		if (!root.TryGetProperty("arguments", out var arguments) || !arguments.TryGetProperty("jvm", out var jvm) || jvm.ValueKind != JsonValueKind.Array)
+			yield break;
+
+		foreach (var argument in ResolveModernGameArguments(jvm, launchVariables, featureFlags, minecraftOsName))
+		{
+			if (!argument.StartsWith("-D", StringComparison.Ordinal) || LaunchVariablePattern.IsMatch(argument))
+				continue;
+
+			var equals = argument.IndexOf('=');
+			var key = equals < 0 ? argument[2..] : argument[2..equals];
+			if (key is "java.library.path" or "jna.tmpdir" or "org.lwjgl.system.SharedLibraryExtractPath" or "io.netty.native.workdir")
+				continue;
+			yield return (key, equals < 0 ? "" : argument[(equals + 1)..]);
+		}
 	}
 
 	public static void LaunchVanilla(MinecraftLaunchOptions options)
@@ -216,7 +244,38 @@ internal static class MinecraftLauncher
 			}
 		}
 
+		foreach (var (key, value) in plan.SystemProperties)
+			SetSystemProperty(key, value);
+
+		SetSystemClassLoader(loader, bundleMatch);
+
 		return plan;
+	}
+
+	/// <summary>
+	/// What the java launcher does with -Djava.system.class.loader (ClassLoader.initSystemClassLoader): the class is loaded and
+	/// constructed with the application's loader, takes its place as the system class loader, and loads the main class.
+	/// </summary>
+	private static void SetSystemClassLoader(IkvmClassLoader application, IkvmcMatchResult bundles)
+	{
+		var name = java.lang.System.getProperty("java.system.class.loader");
+		if (string.IsNullOrEmpty(name))
+			return;
+
+		var constructor = java.lang.Class.forName(name, false, application).getDeclaredConstructor(typeof(java.lang.ClassLoader));
+		constructor.setAccessible(true);
+		var system = (java.lang.ClassLoader)constructor.newInstance(application);
+		typeof(java.lang.ClassLoader).GetField("scl", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic).SetValue(null, system);
+		java.lang.Thread.currentThread().setContextClassLoader(system);
+
+		// One that reads the class path itself, before its parent, would find the desktop's version of the libraries this app has its
+		// own of. LaunchWrapper's loaders, and those made after them, take the packages to leave to the parent.
+		var exclude = java.lang.Object.instancehelper_getClass(system).getMethods().FirstOrDefault(x => x.getName() == "addClassLoaderExclusion" && x.getParameterCount() == 1);
+		if (exclude != null)
+			foreach (var prefix in bundles.Replacing.SelectMany(x => x.Prefixes).Append("cli.").Append("ikvm.")) // and what the app adds to them refers to (LaunchWrapperTransform)
+				exclude.invoke(system, prefix);
+
+		Console.WriteLine($"[MinecraftLauncher] system class loader: {name}");
 	}
 
 	private static void LogBundleSelection(IkvmcMatchResult match)
@@ -713,7 +772,7 @@ internal static class MinecraftLauncher
 		Console.WriteLine($"[MinecraftLauncher] Main class: {mainClassName}");
 		Console.WriteLine($"[MinecraftLauncher] Launch args count: {gameArguments.Length}");
 
-		var classLoader = java.lang.Thread.currentThread().getContextClassLoader();
+		var classLoader = java.lang.Thread.currentThread().getContextClassLoader(); // the system class loader, if a version has its own
 		var mainClass = java.lang.Class.forName(mainClassName, true, classLoader);
 		var stringArrayClass = java.lang.Class.forName("[Ljava.lang.String;");
 		var mainMethod = mainClass.getMethod("main", new[] { stringArrayClass });

@@ -132,7 +132,7 @@ internal sealed class IkvmcManifest
 			AddHiddenJars(bundle, jarsToSkip);
 		}
 
-		return new IkvmcMatchResult(activeDlls.ToArray(), jarsToSkip);
+		return new IkvmcMatchResult(activeDlls.ToArray(), jarsToSkip, AlwaysReplaceDlls());
 	}
 
 	/// <summary>
@@ -185,9 +185,11 @@ internal readonly struct IkvmcMatchResult
 {
 	public IkvmClassLoaderDll[] ActiveDlls { get; }
 	public HashSet<string> JarsToSkip { get; }
+	public IkvmClassLoaderDll[] Replacing { get; } // those of ActiveDlls that stand in for any version
 
-	public IkvmcMatchResult(IkvmClassLoaderDll[] activeDlls, HashSet<string> jarsToSkip)
+	public IkvmcMatchResult(IkvmClassLoaderDll[] activeDlls, HashSet<string> jarsToSkip, IkvmClassLoaderDll[] replacing)
 	{
+		Replacing = replacing;
 		ActiveDlls = activeDlls;
 		JarsToSkip = jarsToSkip;
 	}
